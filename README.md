@@ -12,8 +12,19 @@ python3 server.py
 
 Open [http://localhost:8000](http://localhost:8000), write a story, pick a panel count (3–6) and a style, and click **Make my comic**.
 
-- **My stories** keeps your last 5 stories (with their panels) in browser storage and lets you reload any of them.
+- **My stories** saves comics in SQLite and lets the same browser reopen or delete them.
 - **Download** saves the comic as an HTML page; **Download storyboard (JSON)** saves the full storyboard.
+
+The site has dedicated `/create`, `/stories`, `/inspiration`, `/guide`, and `/help` pages. Inspiration prompts open in the editor. Browser back and forward navigation work across pages.
+
+## Deploy with Docker
+
+```bash
+docker build -t draw-me-a-story .
+docker run -p 8000:8000 -e GEMINI_API_KEY=your-key -v comic-data:/app/data draw-me-a-story
+```
+
+The container listens on `0.0.0.0:8000`. Mount `/app/data` to keep saved comics when the container restarts. Set `COOKIE_SECURE=on` behind HTTPS (the Docker image does this by default). The app uses anonymous browser cookies for separate libraries; it does not provide user accounts or cross-device sync.
 
 ## Configuration
 
@@ -30,6 +41,9 @@ GEMINI_IMAGES=off
 | `GEMINI_IMAGES` | `on` | Set to `off` (or `false`, `0`, `no`) to skip all image requests. Panels are then shown as scene cards. |
 | `GEMINI_TEXT_MODEL` | `gemini-3.5-flash` | Model used for the story plan. |
 | `GEMINI_IMAGE_MODEL` | `gemini-3.1-flash-image` | Model used for panel images. |
+| `HOST`, `PORT` | `127.0.0.1`, `8000` | Listen address and port. |
+| `COMIC_DB_PATH` | `data/comics.sqlite3` | Path to the SQLite story library. |
+| `COOKIE_SECURE` | `off` | Set to `on` when serving over HTTPS. |
 
 Never put the key in `index.html` or commit it to GitHub.
 

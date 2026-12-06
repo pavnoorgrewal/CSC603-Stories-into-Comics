@@ -50,15 +50,17 @@
     .library ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}.library .empty{color:var(--muted);font-size:13px;margin:0}
     .story-item{width:100%;text-align:left;border:1px solid var(--line);background:#fbfaf6;border-radius:10px;padding:11px 12px;color:var(--ink)}.story-item:hover{background:#f3f1eb}
     .story-item b{display:block;font:600 14px 'Space Grotesk',sans-serif;margin-bottom:3px}.story-item small{font:11px 'DM Mono',monospace;color:var(--muted)}
+    [hidden]{display:none!important}.page-view{padding:36px 0 60px}.page-view h1{margin:6px 0 12px}.page-view .lead{color:var(--muted);font-size:16px;max-width:650px;line-height:1.6}.page-head{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:24px}.page-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.feature-card{padding:22px;min-height:170px}.feature-card h2{font:600 20px 'Space Grotesk';margin:0 0 10px}.feature-card p{font-size:14px;line-height:1.6;color:var(--muted)}.feature-card .ghost{margin-top:8px}.story-list{display:grid;gap:12px}.saved-card{padding:20px;display:flex;justify-content:space-between;align-items:center;gap:16px}.saved-card h2{font:600 18px 'Space Grotesk';margin:0 0 7px}.saved-card p{margin:0;color:var(--muted);font-size:13px}.saved-actions{display:flex;gap:8px;flex-wrap:wrap}.empty-state{padding:35px;text-align:center}.empty-state p{color:var(--muted)}.nav-item.current{background:#edeae1;color:var(--ink);font-weight:700}.nav-item.active:not(.current){background:transparent;color:#686b62;font-weight:400}
+    @media(max-width:680px){.page-grid{grid-template-columns:1fr}.page-head,.saved-card{display:block}.saved-actions{margin-top:15px}}
   </style>
 </head>
 <body>
 <div class="shell">
   <aside>
-    <a class="brand" href="#"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36" fill="none" stroke="#20241f" stroke-linecap="round" stroke-linejoin="round"><path d="M28 13C24 7 14 6 9 12c-5 6-1 15 6 17 9 2 17-7 12-15-4-6-13-7-17-1-3 5 0 11 6 12 6 1 11-5 8-10-2-4-8-4-10-1-2 3 0 7 4 7" stroke-width="2.7"/><path d="m6 5 2 3M29 28l3 3M30 7l-2 2" stroke-width="2"/></svg></span> Draw Me a Story</a>
+    <a class="brand" href="/create"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36" fill="none" stroke="#20241f" stroke-linecap="round" stroke-linejoin="round"><path d="M28 13C24 7 14 6 9 12c-5 6-1 15 6 17 9 2 17-7 12-15-4-6-13-7-17-1-3 5 0 11 6 12 6 1 11-5 8-10-2-4-8-4-10-1-2 3 0 7 4 7" stroke-width="2.7"/><path d="m6 5 2 3M29 28l3 3M30 7l-2 2" stroke-width="2"/></svg></span> Draw Me a Story</a>
     <div class="side-label">Workspace</div>
     <nav class="nav">
-      <button class="nav-item active"><span class="icon">✦</span> Create a comic</button>
+      <button class="nav-item active" id="createNav"><span class="icon">✦</span> Create a comic</button>
       <button class="nav-item" id="libraryNav"><span class="icon">▤</span> My stories</button>
       <button class="nav-item" id="inspireNav"><span class="icon">◉</span> Inspiration</button>
     </nav>
@@ -68,7 +70,7 @@
     </div>
   </aside>
   <main>
-    <header class="topbar"><div class="crumb">Workspace&nbsp; / &nbsp;<b>Create a comic</b></div><div class="top-actions"><span class="save-status"><i class="save-dot"></i>ALL CHANGES SAVED</span><span class="help">?</span></div></header>
+    <header class="topbar"><div class="crumb">Workspace&nbsp; / &nbsp;<b>Create a comic</b></div><div class="top-actions"><span class="save-status"><i class="save-dot"></i>ALL CHANGES SAVED</span><button class="help" type="button" aria-label="Help">?</button></div></header>
     <div class="content">
       <section class="hero"><div><div class="eyebrow">Your story studio</div><h1>Make a comic<br>out of anything.</h1><p>Start with a story. Leave with a little bit of magic.</p></div><div class="steps"><span class="step active">01 &nbsp;Story</span><span class="step">02 &nbsp;Panels</span><span class="step">03 &nbsp;Your comic</span></div></section>
       <section class="workspace">
@@ -94,6 +96,10 @@
           <div class="preview-foot"><div class="character-chip"><span class="fox">🦊</span><span>Meet your main character: <b>Milo</b></span></div><div class="preview-actions"><button class="ghost" id="refresh">↻ &nbsp;Try again</button><button class="ghost" id="download">↓ &nbsp;Download</button><button class="ghost" id="downloadJson">↓ &nbsp;Download storyboard (JSON)</button></div></div>
         </div>
       </section>
+      <section class="page-view" id="storiesPage" hidden><div class="page-head"><div><div class="eyebrow">Your library</div><h1>My stories.</h1><p class="lead">Your comics are saved in a private library for this browser.</p></div><button class="primary" id="newFromLibrary" style="width:auto">✦ New comic</button></div><div id="serverStories" class="story-list"></div></section>
+      <section class="page-view" id="inspirationPage" hidden><div class="eyebrow">A spark to begin</div><h1>Find a story idea.</h1><p class="lead">Choose a prompt, add your own twist, and turn it into a comic.</p><div class="page-grid" id="promptGrid"></div></section>
+      <section class="page-view" id="guidePage" hidden><div class="eyebrow">How it works</div><h1>From words to panels.</h1><p class="lead">Give your story a beginning, a turning point, and an ending. The studio plans the scenes and builds your comic.</p><div class="page-grid"><article class="card feature-card"><h2>01 · Write</h2><p>Enter a short story in your own words. A few sentences are enough to start.</p></article><article class="card feature-card"><h2>02 · Shape</h2><p>Choose three to six panels and an illustration style. Gemini identifies scenes, characters, and dialogue.</p></article><article class="card feature-card"><h2>03 · Create</h2><p>Review the panels, try again if needed, and download your comic or storyboard.</p></article><article class="card feature-card"><h2>Ready to begin?</h2><p>Your next story is one click away.</p><button class="ghost" id="guideStart">Open the studio →</button></article></div></section>
+      <section class="page-view" id="helpPage" hidden><div class="eyebrow">Help center</div><h1>Make your best comic.</h1><p class="lead">Quick answers for the story studio.</p><div class="page-grid"><article class="card feature-card"><h2>Where are my stories?</h2><p>Open My stories to see saved comics. This browser uses a private cookie to find your library.</p></article><article class="card feature-card"><h2>Why are images missing?</h2><p>Gemini may reach its image quota. You can still read and download the scene cards and storyboard.</p></article><article class="card feature-card"><h2>Can I edit a comic?</h2><p>Open a saved story, change its text or settings, and click Make my comic again to create a new version.</p></article><article class="card feature-card"><h2>Need a starting point?</h2><p>Try a prompt from Inspiration and make it your own.</p><button class="ghost" id="helpInspire">See inspiration →</button></article></div></section>
     </div>
   </main>
 </div>
@@ -138,13 +144,16 @@
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not make this comic.');
       lastResult=data;renderComic(data);
       lastEntry={story:story.value,count:document.querySelector('#panels').value,style:document.querySelector('#style').value,savedAt:Date.now(),result:data};
-      document.querySelector('.save-status').innerHTML=saveToLibrary(lastEntry)?'<i class="save-dot"></i>STORY SAVED':'<i class="save-dot"></i>NOT SAVED';message(data.warning?`Story panels are ready. ${data.warning}`:'Your story is now laid out in panels.');
+      const saved=await fetch('/api/stories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastEntry)});
+      if(!saved.ok)throw new Error('Comic created, but saving failed. Please download it now.');
+      saveToLibrary(lastEntry);
+      document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>STORY SAVED';message(data.warning?`Story panels are ready. ${data.warning}`:'Your story is now laid out in panels.');
     }catch(error){message(error.message)}finally{button.disabled=false;button.innerHTML='<span>✦</span> Make my comic';loading.classList.remove('show')}
   }
   document.querySelector('#generate').addEventListener('click',makeComic);
   document.querySelector('#refresh').addEventListener('click',makeComic);
   document.querySelector('#download').addEventListener('click',()=>{if(!lastResult){message('Make your comic first, then download it.');return}const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const names=castNames(lastResult);const html=`<!doctype html><meta charset="utf-8"><title>My comic</title><style>body{font:16px sans-serif;background:#f7f5ef;padding:24px}.panel{display:inline-flex;flex-direction:column;vertical-align:top;position:relative;width:42vw;height:280px;margin:8px;border:2px solid #20241f;background:#fbfaf5;overflow:hidden}.panel img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.scene{padding:14px 14px 0;font-size:14px;color:#55584f}.scene b{display:block;color:#20241f}.says{position:relative;padding:8px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.say{background:#fffefa;border:1.5px solid #20241f;border-radius:12px;padding:5px 10px;font-size:14px}.cap{position:absolute;bottom:10px;left:10px;right:10px;text-align:center;background:#fffefa;padding:8px 14px;border-radius:20px}</style><h1>${escape(lastResult.title||'My story comic')}</h1>${lastResult.panels.map(p=>`<div class="panel">${isImage(p.image)?`<img src="${escape(p.image)}" alt="${escape(p.scene)}">`:`<div class="scene"><b>${escape(p.setting)}</b>${p.mood?`<i>${escape(p.mood)}</i> · `:''}${escape(p.scene)}</div>`}<div class="says">${(p.dialogue||[]).map(d=>`<div class="say"><b>${escape(names[d.speaker_id]||d.speaker_id)}:</b> ${escape(d.text)}</div>`).join('')}</div><span class="cap">${escape(p.caption)}</span></div>`).join('')}`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='my-story-comic.html';a.click();URL.revokeObjectURL(a.href)});
-  document.querySelector('#learnMore').addEventListener('click',()=>message('Write a story, choose a style, make panels, then download your comic.'));
+  document.querySelector('#learnMore').addEventListener('click',()=>navigate('/guide'));
   document.querySelector('#downloadJson').addEventListener('click',()=>{if(!lastEntry){message('Make your comic first, then download the storyboard.');return}const slug=(lastResult.title||'my-story').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'my-story';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({exported_at:new Date().toISOString(),story:lastEntry.story,panels:lastEntry.count,style:lastEntry.style,storyboard:lastResult},null,2)],{type:'application/json'}));a.download=`${slug}-storyboard.json`;a.click();URL.revokeObjectURL(a.href)});
   // "My stories": the last 5 stories (with their results) in localStorage. Storage can be unavailable or full, so every access is guarded.
   const LIBRARY_KEY='draw-me-story-library',LIBRARY_SIZE=5,library=document.querySelector('#library');
@@ -167,11 +176,36 @@
     if(!entries.length)list.append(el('li','empty','Your story library is empty. Make a comic to save your first story.'));
     entries.forEach(entry=>{const item=el('button','story-item');item.append(el('b','',(entry.result&&entry.result.title)||(entry.story.slice(0,48)+(entry.story.length>48?'…':''))),el('small','',[entry.savedAt?new Date(entry.savedAt).toLocaleString():'Saved earlier',entry.count,entry.style].filter(Boolean).join(' · ')));item.addEventListener('click',()=>loadEntry(entry));const li=el('li');li.append(item);list.append(li)});
     library.showModal()}
-  document.querySelector('#libraryNav').addEventListener('click',openLibrary);
+  document.querySelector('#libraryNav').addEventListener('click',()=>navigate('/stories'));
   document.querySelector('#closeLibrary').addEventListener('click',()=>library.close());
-  document.querySelector('#inspireNav').addEventListener('click',()=>{story.value='A tiny paper boat drifted down a rain-filled street and discovered a secret garden where all the flowers glowed after dark.';update();message('A new story starter is ready to edit.')});
-  document.querySelector('.help').addEventListener('click',()=>message('Write at least a sentence, choose panel count and style, then make your comic.'));
+  document.querySelector('#inspireNav').addEventListener('click',()=>navigate('/inspiration'));
+  document.querySelector('.help').addEventListener('click',()=>navigate('/help'));
   story.addEventListener('input',()=>document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>UNSAVED CHANGES');
+  const views={'/create':document.querySelector('.hero'),'/stories':document.querySelector('#storiesPage'),'/inspiration':document.querySelector('#inspirationPage'),'/guide':document.querySelector('#guidePage'),'/help':document.querySelector('#helpPage')};
+  function navigate(path,push=true){
+    if(!views[path])path='/create';if(push)history.pushState({},'',path);
+    const create=path==='/create';document.querySelector('.hero').hidden=!create;document.querySelector('.workspace').hidden=!create;
+    for(const [url,view] of Object.entries(views))if(url!=='/create')view.hidden=url!==path;
+    document.querySelector('.crumb b').textContent=({'/create':'Create a comic','/stories':'My stories','/inspiration':'Inspiration','/guide':'How it works','/help':'Help'})[path];
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('current'));
+    const active={'/create':'#createNav','/stories':'#libraryNav','/inspiration':'#inspireNav'}[path];if(active)document.querySelector(active).classList.add('current');
+    if(path==='/stories')loadServerStories();window.scrollTo(0,0);
+  }
+  document.querySelector('#createNav').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#newFromLibrary').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#guideStart').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#helpInspire').addEventListener('click',()=>navigate('/inspiration'));
+  document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();navigate('/create')});
+  window.addEventListener('popstate',()=>navigate(location.pathname,false));
+  const prompts=[['The midnight library','At midnight, a forgotten library opened its doors to a child who could hear the books whisper. One book held a map to a lost star.'],['A tiny inventor','A small inventor built a clockwork bird to deliver a message across a sleeping city. The bird discovered someone was waiting for it.'],['The garden below','A paper boat floated into a secret garden beneath the city. There, flowers glowed whenever someone told the truth.'],['The last lighthouse','On a stormy island, a young keeper found a glowing shell that could guide lost ships home. The shell had one final wish.']];
+  const promptGrid=document.querySelector('#promptGrid');prompts.forEach(([title,prompt])=>{const card=el('article','card feature-card');card.append(el('h2','',title),el('p','',prompt));const button=el('button','ghost','Use this idea →');button.addEventListener('click',()=>{story.value=prompt;update();navigate('/create');story.focus()});card.append(button);promptGrid.append(card)});
+  async function loadServerStories(){
+    const list=document.querySelector('#serverStories');list.replaceChildren(el('div','card empty-state','Loading your stories…'));
+    try{const response=await fetch('/api/stories');if(!response.ok)throw Error('Could not load your stories.');const data=await response.json();list.replaceChildren();
+      if(!data.stories.length){const empty=el('div','card empty-state');empty.append(el('h2','','No stories yet'),el('p','','Create your first comic to see it here.'));const start=el('button','ghost','Create a comic →');start.addEventListener('click',()=>navigate('/create'));empty.append(start);list.append(empty);return}
+      data.stories.forEach(item=>{const card=el('article','card saved-card');const info=el('div');info.append(el('h2','',item.title),el('p','',`${new Date(item.created_at).toLocaleDateString()} · ${item.panel_count} panels · ${item.style}`));const actions=el('div','saved-actions');const open=el('button','ghost','Open comic');open.addEventListener('click',async()=>{const r=await fetch(`/api/stories/${item.id}`);if(!r.ok){message('Could not open this story.');return}const saved=(await r.json()).story;story.value=saved.story;update();document.querySelector('#panels').value=`${saved.panel_count} panels`;document.querySelector('#style').value=saved.style;lastResult=saved.result;lastEntry={story:saved.story,count:`${saved.panel_count} panels`,style:saved.style,result:saved.result};renderComic(saved.result);navigate('/create')});const remove=el('button','ghost','Delete');remove.addEventListener('click',async()=>{if(!confirm(`Delete "${item.title}" from your library?`))return;const r=await fetch(`/api/stories/${item.id}`,{method:'DELETE'});if(r.ok)loadServerStories();else message('Could not delete this story.')});actions.append(open,remove);card.append(info,actions);list.append(card)})
+    }catch(error){list.replaceChildren(el('div','card empty-state',error.message))}}
+  navigate(location.pathname,false);
 </script>
 </body>
 </html>

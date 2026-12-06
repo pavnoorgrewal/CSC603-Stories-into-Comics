@@ -5,13 +5,27 @@ import json
 import os
 import re
 import ssl
+import secrets
+import sqlite3
+from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).resolve().parent
+DB_PATH = Path(os.environ.get("COMIC_DB_PATH", ROOT / "data" / "comics.sqlite3"))
+
+
+def database():
+    DB_PATH.parent.mkdir(exist_ok=True)
+    conn = sqlite3.connect(DB_PATH, timeout=10)
+    conn.row_factory = sqlite3.Row
+    conn.execute("CREATE TABLE IF NOT EXISTS stories (id TEXT PRIMARY KEY, owner TEXT NOT NULL, title TEXT NOT NULL, story TEXT NOT NULL, style TEXT NOT NULL, panel_count INTEGER NOT NULL, result TEXT NOT NULL, created_at TEXT NOT NULL)")
+    conn.execute("CREATE INDEX IF NOT EXISTS stories_owner_created ON stories(owner, created_at DESC)")
+    return conn
 
 
 class GeminiError(RuntimeError):
@@ -258,11 +272,15 @@ def make_comic(story, count, style):
 def local_preview(story, count):
     """Split the story into panels without AI, in the same shape as a Gemini plan."""
     sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+", story) if s.strip()]
+    if len(sentences) < count:
+        words = story.split()
+        parts = [" ".join(words[round(i * len(words) / count):round((i + 1) * len(words) / count)])
+                 for i in range(count)]
+    else:
+        parts = [" ".join(sentences[round(i * len(sentences) / count):
+                                   round((i + 1) * len(sentences) / count)]) for i in range(count)]
     panels = []
-    for i in range(count):
-        start = round(i * len(sentences) / count)
-        end = max(start + 1, round((i + 1) * len(sentences) / count))
-        caption = " ".join(sentences[start:end])
+    for i, caption in enumerate(parts):
         panels.append({"panel_number": i + 1, "setting": "", "mood": "", "scene": caption[:300],
                        "caption": caption[:180], "character_ids": [], "dialogue": []})
     return {"title": "", "main_character": "Your character", "character_guide": "", "characters": [],
@@ -274,28 +292,65 @@ class SiteHandler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def do_GET(self):
-        if urlsplit(self.path).path not in ("/", "/index.html"):
+        path = urlsplit(self.path).path
+        if path == "/healthz":
+            self._json(200, {"status": "ok"})
+            return
+        if path == "/api/stories":
+            owner, new = self._owner()
+            with database() as db:
+                rows = db.execute("SELECT id,title,story,style,panel_count,created_at FROM stories WHERE owner=? ORDER BY created_at DESC LIMIT 100", (owner,)).fetchall()
+            self._json(200, {"stories": [dict(row) for row in rows]}, new)
+            return
+        if path.startswith("/api/stories/"):
+            owner, new = self._owner()
+            with database() as db:
+                row = db.execute("SELECT * FROM stories WHERE id=? AND owner=?", (path.rsplit('/',1)[-1], owner)).fetchone()
+            self._json(200, {"story": {**dict(row), "result": json.loads(row["result"])}}, new) if row else self.send_error(404)
+            return
+        if path in ("/", "/create", "/stories", "/inspiration", "/guide", "/help"):
+            self.path = "/index.html"
+        elif path != "/index.html":
             self.send_error(404)
             return
         super().do_GET()
 
     def do_HEAD(self):
-        if urlsplit(self.path).path not in ("/", "/index.html"):
+        if urlsplit(self.path).path not in ("/", "/index.html", "/create", "/stories", "/inspiration", "/guide", "/help"):
             self.send_error(404)
             return
+        self.path = "/index.html"
         super().do_HEAD()
 
     def do_POST(self):
-        if self.path != "/api/comic":
+        if self.path not in ("/api/comic", "/api/stories"):
             self.send_error(404)
             return
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if size > 20000:
+            if size < 1 or size > (40_000_000 if self.path == "/api/stories" else 20000):
                 self.send_error(413)
                 return
             payload = json.loads(self.rfile.read(size))
+            if self.path == "/api/stories":
+                owner, new = self._owner()
+                story = str(payload.get("story", "")).strip()[:5000]
+                result = payload.get("result")
+                if len(story) < 20 or not isinstance(result, dict) or not isinstance(result.get("panels"), list):
+                    self._json(400, {"error": "A completed comic and story are required."}, new)
+                    return
+                record_id = secrets.token_urlsafe(12)
+                title = str(result.get("title") or story[:48])[:120]
+                with database() as db:
+                    db.execute("INSERT INTO stories VALUES (?,?,?,?,?,?,?,?)", (record_id, owner, title, story,
+                        str(payload.get("style", "Storybook color"))[:60], len(result["panels"]), json.dumps(result),
+                        datetime.now(timezone.utc).isoformat()))
+                self._json(201, {"id": record_id}, new)
+                return
             story = str(payload.get("story", "")).strip()
+            if len(story) > 5000:
+                self._json(400, {"error": "Please keep the story under 5,000 characters."})
+                return
             count = max(3, min(6, int(payload.get("count", 4))))
             if len(story) < 20:
                 self._json(400, {"error": "Add a little more story first."})
@@ -310,18 +365,46 @@ class SiteHandler(SimpleHTTPRequestHandler):
         except (ValueError, TypeError, json.JSONDecodeError, KeyError):
             self._json(400, {"error": "Please check the story and panel settings."})
 
-    def _json(self, status, data):
+    def do_DELETE(self):
+        path = urlsplit(self.path).path
+        if not path.startswith("/api/stories/"):
+            self.send_error(404)
+            return
+        owner, new = self._owner()
+        with database() as db:
+            cursor = db.execute("DELETE FROM stories WHERE id=? AND owner=?", (path.rsplit('/',1)[-1], owner))
+        self._json(200 if cursor.rowcount else 404, {"deleted": bool(cursor.rowcount)}, new)
+
+    def _owner(self):
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except Exception:
+            pass
+        item = cookie.get("comic_session")
+        if item and re.fullmatch(r"[A-Za-z0-9_-]{20,100}", item.value):
+            return item.value, False
+        self._pending_owner = secrets.token_urlsafe(24)
+        return self._pending_owner, True
+
+    def _json(self, status, data, set_cookie=False):
         body = json.dumps(data).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if set_cookie:
+            owner = self._pending_owner if hasattr(self, "_pending_owner") else None
+            # The owner is set by _owner before this response.
+            if owner:
+                secure = "; Secure" if os.environ.get("COOKIE_SECURE", "off").lower() in ("on", "true", "1") else ""
+                self.send_header("Set-Cookie", f"comic_session={owner}; HttpOnly; SameSite=Lax; Path=/; Max-Age=31536000{secure}")
         self.end_headers()
         self.wfile.write(body)
 
 
 if __name__ == "__main__":
     load_local_env()
-    address = ("127.0.0.1", 8000)
+    address = (os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000")))
     print(f"Draw Me a Story running at http://{address[0]}:{address[1]}")
     ThreadingHTTPServer(address, SiteHandler).serve_forever()
