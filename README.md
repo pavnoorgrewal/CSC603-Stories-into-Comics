@@ -55,6 +55,7 @@ GEMINI_IMAGES=off
 | `GEMINI_IMAGES` | `on` | Set to `off` (or `false`, `0`, `no`) to skip all image requests. Panels are then shown as scene cards. |
 | `GEMINI_TEXT_MODEL` | `gemini-3.5-flash` | Model used for the story plan. |
 | `GEMINI_IMAGE_MODEL` | `gemini-3.1-flash-image` | Model used for panel images (for either planner). |
+| `GEMINI_IMAGE_CONDITIONING` | `text` | Default way to keep characters consistent across panel images: `text` (baseline: each panel prompt describes the characters in words) or `reference` (first draw one character reference sheet, then send it as an image with every panel prompt; one extra image request per comic). The page can choose per comic. |
 | `GEMINI_RETRY_DELAY` | `2` | Seconds before retrying a transient Gemini plan error (HTTP 500/503/504); up to 3 attempts, with the delay growing each time. |
 | `OLLAMA_URL` | `http://127.0.0.1:11434` | Where Ollama's API is. |
 | `QWEN_MODEL` | `qwen2.5:7b-instruct` | Ollama model used by the Local Qwen planner. |
@@ -73,7 +74,7 @@ Gemini's free tier has no quota for image generation, so image requests return H
 
 ## Storyboard format
 
-`POST /api/comic` with `{"story": "...", "count": 4, "style": "Storybook color", "planner": "qwen", "qwen": {"temperature": 0.1, "top_p": 0.9, "seed": 42}}` returns the same structure for every planner. `planner` is `gemini`, `qwen` or `rule-based`; `qwen` is optional. `GET /api/config` lists which planners are available.
+`POST /api/comic` with `{"story": "...", "count": 4, "style": "Storybook color", "planner": "qwen", "qwen": {"temperature": 0.1, "top_p": 0.9, "seed": 42}}` returns the same structure for every planner. `planner` is `gemini`, `qwen` or `rule-based`; `qwen` is optional. Optional `"image_conditioning": "text"` or `"reference"` picks how characters are kept consistent in the images. `GET /api/config` lists which planners are available.
 
 ```json
 {
@@ -106,7 +107,7 @@ Gemini's free tier has no quota for image generation, so image requests return H
 }
 ```
 
-`inference` is `live` (an AI model planned it) or `rule-based` (no AI). `mode` is `<planner>` (all images), `<planner>-partial` (some images), `<planner>-text-only` (no images), or `local-preview` (the rule-based split, which has empty `characters`, `dialogue` and `character_ids`). `qwen_options` appears only for Qwen.
+`inference` is `live` (an AI model planned it) or `rule-based` (no AI). `mode` is `<planner>` (all images), `<planner>-partial` (some images), `<planner>-text-only` (no images), or `local-preview` (the rule-based split, which has empty `characters`, `dialogue` and `character_ids`). `qwen_options` appears only for Qwen. When images were attempted, the result also has `image_model`, `image_conditioning`, `image_calls` (the number of Gemini image requests, including a reference sheet), `image_seconds` and, for `reference`, `reference_image`. If the reference sheet cannot be made, the panels are drawn with the text baseline and `image_conditioning` says so.
 
 The server checks every AI plan (Gemini or Qwen) with `validate_plan()`. It verifies the panel count, panel numbering 1..N, non-empty scenes, unique lowercase character ids, that panel characters and dialogue speakers exist and appear in the panel, at most 2 dialogue lines per panel, and reasonable text lengths. An invalid plan is requested once more; if it is still invalid, the API returns a clear error.
 

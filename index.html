@@ -95,6 +95,9 @@
             <div class="control"><label for="qwenTopP">Top-p</label><input class="select" id="qwenTopP" type="number" min="0.05" max="1" step="0.05" value="0.9"></div>
             <div class="control"><label for="qwenSeed">Seed</label><input class="select" id="qwenSeed" type="number" min="0" step="1" value="42"></div>
           </div>
+          <div class="control-row planner-row" id="imageSettings" hidden>
+            <div class="control"><label for="imageConditioning">Keeping characters consistent in images</label><select class="select" id="imageConditioning"><option value="text">Text description only (baseline)</option><option value="reference">Character reference sheet (1 extra image request)</option></select></div>
+          </div>
           <div class="generate"><button class="primary" id="generate"><span>✦</span> Make my comic</button><div class="loading" id="loading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>working on your imagination</div></div>
         </div>
         <div class="card preview-card">
@@ -148,7 +151,9 @@
     const timing=data.plan_seconds!=null?` · planned in ${data.plan_seconds} s`:'';
     const total=(data.panels||[]).length,made=(data.panels||[]).filter(p=>isImage(p.image)).length;
     const images=made===total&&total?'COMIC READY':made?'SOME IMAGES MISSING':'TEXT ONLY';
-    return{live:true,badge:`${planner==='qwen'?'LOCAL QWEN':'GEMINI'} · ${images}`,note:`Live AI · ${name}${settings}${timing} · images: ${made}/${total}`};
+    const cond=data.image_conditioning?` · image conditioning: ${data.image_conditioning==='reference'?'character reference sheet':data.image_conditioning==='text'?'text only':data.image_conditioning}`:'';
+    const imageTime=data.image_seconds!=null&&made?` · images in ${data.image_seconds} s (${data.image_calls} requests)`:'';
+    return{live:true,badge:`${planner==='qwen'?'LOCAL QWEN':'GEMINI'} · ${images}`,note:`Live AI · ${name}${settings}${timing} · images: ${made}/${total}${cond}${imageTime}`};
   }
   function renderComic(data){
     const names=castNames(data);
@@ -169,6 +174,7 @@
     button.disabled=true;button.innerHTML='<span>✦</span> Making your comic…';loading.classList.add('show');
     try{
       const planner=plannerSelect.value,request={story:story.value,count:parseInt(document.querySelector('#panels').value,10),style:document.querySelector('#style').value,planner};
+      if(planner!=='rule-based')request.image_conditioning=document.querySelector('#imageConditioning').value;
       if(planner==='qwen')request.qwen={temperature:Number(document.querySelector('#qwenTemperature').value),top_p:Number(document.querySelector('#qwenTopP').value),seed:Number(document.querySelector('#qwenSeed').value)};
       const response=await fetch('/api/comic',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
       const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not make this comic.');
@@ -184,6 +190,7 @@
   const plannerSelect=document.querySelector('#planner'),plannerStatus=document.querySelector('#plannerStatus');let plannerConfig=null;
   function showPlannerStatus(){
     document.querySelector('#qwenSettings').hidden=plannerSelect.value!=='qwen';
+    document.querySelector('#imageSettings').hidden=!(plannerConfig&&plannerConfig.images&&plannerConfig.images.enabled)||plannerSelect.value==='rule-based';
     const p=plannerConfig&&plannerConfig.planners[plannerSelect.value];
     if(!p){plannerStatus.textContent='Could not check this planner. The server will report any problem.';plannerStatus.classList.add('warn');return}
     plannerStatus.textContent=plannerSelect.value==='rule-based'?'No AI: splits your story by sentences. Use only as an offline preview.':p.available?`Ready: ${p.model}`:`Unavailable: ${p.reason}`;
@@ -192,6 +199,7 @@
     try{const r=await fetch('/api/config');if(!r.ok)throw Error();plannerConfig=await r.json();
       if(chooseDefault)plannerSelect.value=plannerConfig.default_planner;
       const d=plannerConfig.planners.qwen.defaults;if(chooseDefault&&d){document.querySelector('#qwenTemperature').value=d.temperature;document.querySelector('#qwenTopP').value=d.top_p;document.querySelector('#qwenSeed').value=d.seed}
+      if(chooseDefault&&plannerConfig.images&&plannerConfig.images.conditioning)document.querySelector('#imageConditioning').value=plannerConfig.images.conditioning;
     }catch{plannerConfig=null}
     showPlannerStatus()}
   plannerSelect.addEventListener('change',()=>loadPlannerConfig(false));
@@ -210,7 +218,7 @@
     try{const list=JSON.parse(localStorage.getItem(LIBRARY_KEY)||'[]');if(Array.isArray(list)&&list.length)return list.filter(e=>e&&typeof e.story==='string')}catch{}
     try{const old=JSON.parse(localStorage.getItem('draw-me-story-current')||'null');if(old&&typeof old.story==='string')return[{...old,savedAt:null,result:null}]}catch{}
     return[]}
-  const withoutImages=e=>e.result&&Array.isArray(e.result.panels)?{...e,result:{...e.result,panels:e.result.panels.map(({image,...p})=>p)}}:e;
+  const withoutImages=e=>{if(!e.result||!Array.isArray(e.result.panels))return e;const{reference_image,...rest}=e.result;return{...e,result:{...rest,panels:rest.panels.map(({image,...p})=>p)}}};
   function saveToLibrary(entry){
     const list=[entry,...readLibrary().filter(e=>!(e.story===entry.story&&e.count===entry.count&&e.style===entry.style))].slice(0,LIBRARY_SIZE);
     for(const attempt of[list,list.map(withoutImages)]){try{localStorage.setItem(LIBRARY_KEY,JSON.stringify(attempt));return true}catch{}}

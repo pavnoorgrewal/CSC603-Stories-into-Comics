@@ -379,18 +379,60 @@ def plan_with_retry(story, count, style, planner="gemini", options=None):
                 f"({'; '.join(problems[:3])}). Please try again or simplify the story.")
 
 
-def image_prompt(plan, panel, style):
+def image_prompt(plan, panel, style, with_reference=False):
     cast = {c["id"]: c for c in plan["characters"]}
     present = [cast[i] for i in panel["character_ids"] if i in cast]
     if present:
         looks = " ".join(f"{c['name']}: {c['appearance']}." for c in present)
     else:
         looks = plan["character_guide"] or "none"
+    reference = (" The attached image is the character reference sheet for this comic: draw every character "
+                 "who appears exactly as they look there (face, hair, skin tone, clothes, proportions). "
+                 "Use the sheet only for appearance, not for pose, layout or background.") if with_reference else ""
     return (
         f"Draw one polished comic panel in {style} style. Setting: {panel['setting']}. Mood: {panel['mood']}. "
-        f"Characters (keep their appearance consistent): {looks} Scene: {panel['scene']}. "
+        f"Characters (keep their appearance consistent): {looks} Scene: {panel['scene']}.{reference} "
         "No text, captions, logos, or speech balloons in the image."
     )
+
+
+def reference_sheet_prompt(plan, style):
+    cast = " ".join(f"{c['name']}: {c['appearance']}." for c in plan["characters"])
+    return (
+        f"Draw a character reference sheet in {style} style for a comic. Show each of these characters once, "
+        f"full body, standing side by side facing the viewer, evenly lit on a plain white background: {cast} "
+        "Make each character's face, hair, skin tone, clothes and proportions clear and distinctive. "
+        "No text, names, labels, logos or speech balloons in the image."
+    )
+
+
+IMAGE_CONDITIONING = ("text", "reference")
+
+
+def image_conditioning(requested=None):
+    """'text' (baseline: appearance described in words) or 'reference' (one character sheet, sent with each panel)."""
+    value = requested if requested is not None else os.environ.get("GEMINI_IMAGE_CONDITIONING", "text")
+    value = str(value).strip().lower()
+    if value not in IMAGE_CONDITIONING:
+        raise BadRequest(f"Unknown image conditioning {value[:20]!r}. Choose text or reference.")
+    return value
+
+
+def default_conditioning():
+    try:
+        return image_conditioning()
+    except BadRequest:
+        return "text"
+
+
+def gemini_image(parts, purpose):
+    """One Gemini image call. Returns (mime_type, base64_data)."""
+    picture = gemini_call(gemini_image_model(), {"contents": [{"parts": parts}],
+                                                 "generationConfig": {"responseModalities": ["IMAGE"]}}, purpose)
+    inline = first_part(picture, "inlineData")
+    data = inline["data"]
+    base64.b64decode(data, validate=True)
+    return inline.get("mimeType", "image/png"), data
 
 
 def images_enabled():
@@ -398,8 +440,14 @@ def images_enabled():
     return os.environ.get("GEMINI_IMAGES", "on").strip().lower() not in ("off", "false", "0", "no")
 
 
-def make_comic(story, count, style, planner="gemini", options=None):
-    """Plan the comic with Gemini or local Qwen, then add Gemini images if they are enabled."""
+QUOTA_WARNING = "Gemini image quota is used up for this key, so panels without images show scene cards."
+
+
+def make_comic(story, count, style, planner="gemini", options=None, conditioning="text"):
+    """Plan the comic with Gemini or local Qwen, then add Gemini images if they are enabled.
+
+    conditioning="reference" first draws one character reference sheet and sends it with every panel request;
+    if the sheet cannot be made, the panels fall back to the text-only baseline (and the result says so)."""
     if planner == "qwen":
         options = options or qwen_options({})
     start = time.perf_counter()
@@ -409,29 +457,51 @@ def make_comic(story, count, style, planner="gemini", options=None):
             "plan_attempts": attempts, "plan_seconds": round(time.perf_counter() - start, 1)}
     if planner == "qwen":
         info["qwen_options"] = {**options, "seed_used": options["seed"] + attempts - 1}
-    panels = plan["panels"]
     if not images_enabled() or not os.environ.get("GEMINI_API_KEY"):
         return {**plan, **info, "main_character": plan["main_character"] or "Your character",
                 "mode": f"{planner}-text-only", "warning": None}
-    warning, made = None, 0
-    for panel in panels:
+    return {**plan, **info, "main_character": plan["main_character"] or "Your character",
+            **draw_images(plan, style, conditioning, planner)}
+
+
+def draw_images(plan, style, conditioning="text", planner="gemini"):
+    """Add Gemini images to plan["panels"] in place. Returns the image fields of the result (mode, warning, ...)."""
+    panels = plan["panels"]
+    warning, made, calls, reference = None, 0, 0, None
+    image_start = time.perf_counter()
+    info = {"image_model": gemini_image_model(), "image_conditioning": conditioning}
+    quota_hit = False
+    if conditioning == "reference" and plan["characters"]:
+        calls += 1
         try:
-            picture = gemini_call(gemini_image_model(), {
-                "contents": [{"parts": [{"text": image_prompt(plan, panel, style)}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]}}, f"image panel={panel['panel_number']}")
-            inline = first_part(picture, "inlineData")
-            data = inline["data"]
-            base64.b64decode(data, validate=True)
-            panel["image"] = f"data:{inline.get('mimeType', 'image/png')};base64,{data}"
+            reference = gemini_image([{"text": reference_sheet_prompt(plan, style)}], "image reference-sheet")
+            info["reference_image"] = f"data:{reference[0]};base64,{reference[1]}"
+        except (RuntimeError, ValueError, KeyError) as error:
+            quota_hit = getattr(error, "status", None) == 429
+            warning = QUOTA_WARNING if quota_hit else (
+                f"Character reference sheet failed ({error}); panels used text-only conditioning.")
+            info["image_conditioning"] = "text (reference sheet failed)"
+    elif conditioning == "reference":
+        info["image_conditioning"] = "text (no characters for a reference sheet)"
+    for panel in [] if quota_hit else panels:
+        parts = [{"text": image_prompt(plan, panel, style, with_reference=bool(reference))}]
+        if reference:
+            parts.append({"inlineData": {"mimeType": reference[0], "data": reference[1]}})
+        calls += 1
+        try:
+            mime, data = gemini_image(parts, f"image panel={panel['panel_number']}"
+                                             f"{' +reference' if reference else ''}")
+            panel["image"] = f"data:{mime};base64,{data}"
             made += 1
         except (RuntimeError, ValueError, KeyError) as error:
             if getattr(error, "status", None) == 429:
-                warning = "Gemini image quota is used up for this key, so panels without images show scene cards."
+                warning = QUOTA_WARNING
                 break  # quota exhausted: further image requests would fail too
             warning = f"Panel {panel['panel_number']} image failed: {error}"
+    info["image_calls"] = calls
+    info["image_seconds"] = round(time.perf_counter() - image_start, 1)
     mode = planner if made == len(panels) else f"{planner}-partial" if made else f"{planner}-text-only"
-    return {**plan, **info, "main_character": plan["main_character"] or "Your character", "mode": mode,
-            "warning": warning}
+    return {**info, "mode": mode, "warning": warning}
 
 
 RULE_BASED_WARNING = "Rule-based preview: the story was split by sentences. No AI model was used."
@@ -473,11 +543,11 @@ def resolve_planner(requested):
 
 
 def generate_comic(story, count, style, planner, payload):
-    if planner == "gemini":
-        return make_comic(story, count, style)
-    if planner == "qwen":
-        return make_comic(story, count, style, "qwen", qwen_options(payload.get("qwen")))
-    return local_preview(story, count)
+    if planner == "rule-based":
+        return local_preview(story, count)
+    conditioning = image_conditioning(payload.get("image_conditioning"))
+    options = qwen_options(payload.get("qwen")) if planner == "qwen" else None
+    return make_comic(story, count, style, planner, options, conditioning)
 
 
 def config_info():
@@ -492,7 +562,8 @@ def config_info():
                 "qwen": {"available": qwen_ok, "model": qwen_model(), "reason": qwen_reason,
                          "defaults": qwen_options({})},
                 "rule-based": {"available": True, "model": None, "reason": "no AI: splits the story by sentences"}},
-            "images": {"enabled": images_enabled() and has_key, "model": gemini_image_model()}}
+            "images": {"enabled": images_enabled() and has_key, "model": gemini_image_model(),
+                       "conditioning": default_conditioning(), "conditioning_options": list(IMAGE_CONDITIONING)}}
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
@@ -576,7 +647,8 @@ class SiteHandler(SimpleHTTPRequestHandler):
                     f"after {time.perf_counter() - start:.1f}s: {error}")
                 raise
             log(f"comic planner={planner} panels={count} story_chars={len(story)} inference={result['inference']} "
-                f"mode={result['mode']} in {time.perf_counter() - start:.1f}s")
+                f"mode={result['mode']} conditioning={result.get('image_conditioning', '-')} "
+                f"image_calls={result.get('image_calls', 0)} in {time.perf_counter() - start:.1f}s")
             self._json(200, result)
         except BadRequest as error:
             self._json(400, {"error": str(error)})
@@ -627,7 +699,8 @@ def startup_report():
     """Log, once at startup, which planners and image settings are active (no secrets)."""
     if os.environ.get("GEMINI_API_KEY"):
         log(f"Gemini planner: configured, model {gemini_text_model()}")
-        log(f"Gemini images: {'ON, model ' + gemini_image_model() if images_enabled() else 'off (GEMINI_IMAGES=off)'}")
+        log(f"Gemini images: {'ON, model ' + gemini_image_model() if images_enabled() else 'off (GEMINI_IMAGES=off)'}"
+            f"; default conditioning {os.environ.get('GEMINI_IMAGE_CONDITIONING', 'text')}")
     else:
         log("Gemini planner: NOT configured (no GEMINI_API_KEY); Gemini requests will be refused")
     qwen_ok, qwen_reason = qwen_status()
