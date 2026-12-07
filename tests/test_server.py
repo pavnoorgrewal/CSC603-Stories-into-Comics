@@ -431,5 +431,178 @@ class PlannerLabelTests(unittest.TestCase):
             server.resolve_planner("gpt")
 
 
+class FakeOllama:
+    """Stands in for server.ollama_request; records each /api/chat payload."""
+
+    def __init__(self, plans):
+        self.plans = list(plans)
+        self.payloads = []
+
+    def __call__(self, path, payload, timeout=300):
+        assert path == "/api/chat"
+        self.payloads.append(payload)
+        reply = self.plans.pop(0)
+        if isinstance(reply, Exception):
+            raise reply
+        text = reply if isinstance(reply, str) else json.dumps(reply)
+        return {"message": {"role": "assistant", "content": text}, "load_duration": 0, "eval_count": 500}
+
+
+def no_gemini(*args, **kwargs):
+    raise AssertionError("Gemini must not be called")
+
+
+class QwenPlannerTests(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {}, clear=True)  # no Gemini key, no QWEN_* overrides
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def run_qwen(self, fake, options=None, count=3):
+        with mock.patch.object(server, "ollama_request", fake), mock.patch.object(server, "gemini_request", no_gemini):
+            return server.make_comic(STORY, count, "Storybook color", "qwen", options)
+
+    def test_schema_is_standard_json_schema_with_same_structure(self):
+        schema = server.QWEN_SCHEMA
+        self.assertEqual(schema["type"], "object")
+        self.assertEqual(schema["required"], server.PLAN_SCHEMA["required"])
+        self.assertFalse(schema["additionalProperties"])
+        panel = schema["properties"]["panels"]["items"]
+        self.assertEqual(panel["properties"]["panel_number"], {"type": "integer"})
+        self.assertEqual(panel["required"], server.PANEL_SCHEMA["required"])
+        self.assertEqual(panel["properties"]["dialogue"]["items"]["required"], ["speaker_id", "text"])
+
+    def test_request_uses_same_prompt_schema_and_default_options(self):
+        fake = FakeOllama([good_plan()])
+        result = self.run_qwen(fake)
+        payload = fake.payloads[0]
+        self.assertEqual(payload["model"], "qwen2.5:7b-instruct")
+        self.assertEqual(payload["format"], server.QWEN_SCHEMA)
+        self.assertEqual(payload["options"], {"temperature": 0.1, "top_p": 0.9, "seed": 42})
+        self.assertFalse(payload["stream"])
+        self.assertEqual(payload["messages"][0]["content"], server.plan_prompt(STORY, 3, "Storybook color"))
+        self.assertEqual(result["planner"], "qwen")
+        self.assertEqual(result["inference"], "live")
+        self.assertEqual(result["mode"], "qwen-text-only")
+        self.assertEqual(result["qwen_options"], {"temperature": 0.1, "top_p": 0.9, "seed": 42, "seed_used": 42})
+        self.assertEqual(server.validate_plan(server.normalize_plan(result), 3), [])
+
+    def test_custom_options_are_sent(self):
+        fake = FakeOllama([good_plan()])
+        self.run_qwen(fake, server.qwen_options({"temperature": 0.9, "top_p": 0.5, "seed": 7}))
+        self.assertEqual(fake.payloads[0]["options"], {"temperature": 0.9, "top_p": 0.5, "seed": 7})
+
+    def test_retry_uses_next_seed(self):
+        bad = good_plan()
+        bad["characters"][1]["id"] = "moon_rabbit"
+        fake = FakeOllama([bad, good_plan()])
+        result = self.run_qwen(fake)
+        self.assertEqual([p["options"]["seed"] for p in fake.payloads], [42, 43])
+        self.assertEqual(result["plan_attempts"], 2)
+        self.assertEqual(result["qwen_options"]["seed_used"], 43)
+
+    def test_invalid_twice_gives_clear_error(self):
+        fake = FakeOllama(["not json", "{}"])
+        with self.assertRaises(server.LocalModelError) as caught:
+            self.run_qwen(fake)
+        self.assertIn("Local Qwen's story plan did not pass our checks twice", str(caught.exception))
+
+    def test_qwen_plan_with_gemini_images_when_enabled(self):
+        gemini = FakeGemini([], [image_response()] * 3)
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY, "GEMINI_IMAGES": "on"}), \
+                mock.patch.object(server, "ollama_request", FakeOllama([good_plan()])), \
+                mock.patch.object(server, "gemini_request", gemini):
+            result = server.make_comic(STORY, 3, "Storybook color", "qwen")
+        self.assertEqual(gemini.text_calls, [])
+        self.assertEqual(len(gemini.image_calls), 3)
+        self.assertEqual(result["mode"], "qwen")
+
+    def test_option_validation(self):
+        self.assertEqual(server.qwen_options({}), {"temperature": 0.1, "top_p": 0.9, "seed": 42})
+        self.assertEqual(server.qwen_options({"temperature": "0.5", "seed": "9"})["seed"], 9)
+        for bad in ({"temperature": 3}, {"temperature": -0.1}, {"top_p": 0}, {"top_p": 1.5}, {"seed": -1},
+                    {"seed": 1.5}, {"seed": True}, {"seed": "x"}, {"temperature": None}):
+            with self.subTest(bad=bad), self.assertRaises(server.BadRequest):
+                server.qwen_options(bad)
+        with mock.patch.dict(os.environ, {"QWEN_TEMPERATURE": "0.5", "QWEN_SEED": "1"}):
+            self.assertEqual(server.qwen_options({}), {"temperature": 0.5, "top_p": 0.9, "seed": 1})
+
+    def test_unreachable_ollama_gives_clear_error(self):
+        with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:9"}):
+            with self.assertRaises(server.LocalModelError) as caught:
+                server.ollama_request("/api/chat", {})
+            self.assertIn("not reachable", str(caught.exception))
+            self.assertEqual(server.qwen_status()[0], False)
+
+
+class PlannerEndpointTests(unittest.TestCase):
+    """The real HTTP handler on a random local port; Gemini and Ollama are faked."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.SiteHandler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        cls.base = f"http://127.0.0.1:{cls.httpd.server_address[1]}"
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        cls.httpd.server_close()
+
+    def setUp(self):
+        patcher = mock.patch.dict(os.environ, {}, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def post(self, body):
+        request = Request(self.base + "/api/comic", data=json.dumps(body).encode(),
+                          headers={"Content-Type": "application/json"}, method="POST")
+        try:
+            with urlopen(request, timeout=10) as response:
+                return response.status, json.load(response)
+        except HTTPError as error:
+            return error.code, json.load(error)
+
+    def test_qwen_planner_over_http(self):
+        fake = FakeOllama([good_plan(4)])
+        with mock.patch.object(server, "ollama_request", fake):
+            status, data = self.post({"story": STORY, "count": 4, "planner": "qwen",
+                                      "qwen": {"temperature": 0.5, "top_p": 0.9, "seed": 42}})
+        self.assertEqual(status, 200)
+        self.assertEqual((data["planner"], data["inference"], data["mode"]), ("qwen", "live", "qwen-text-only"))
+        self.assertEqual(fake.payloads[0]["options"]["temperature"], 0.5)
+
+    def test_bad_qwen_options_are_rejected(self):
+        status, data = self.post({"story": STORY, "count": 4, "planner": "qwen", "qwen": {"temperature": 5}})
+        self.assertEqual(status, 400)
+        self.assertIn("temperature", data["error"])
+
+    def test_explicit_gemini_without_key_is_refused_not_faked(self):
+        status, data = self.post({"story": STORY, "count": 4, "planner": "gemini"})
+        self.assertEqual(status, 400)
+        self.assertIn("not configured", data["error"])
+
+    def test_rule_based_is_labelled(self):
+        status, data = self.post({"story": STORY, "count": 3, "planner": "rule-based"})
+        self.assertEqual(status, 200)
+        self.assertEqual((data["planner"], data["inference"]), ("rule-based", "rule-based"))
+        self.assertIn("No AI model was used", data["warning"])
+
+    def test_unreachable_qwen_returns_502(self):
+        with mock.patch.dict(os.environ, {"OLLAMA_URL": "http://127.0.0.1:9"}):
+            status, data = self.post({"story": STORY, "count": 3, "planner": "qwen"})
+        self.assertEqual(status, 502)
+        self.assertIn("ollama serve", data["error"])
+
+    def test_config_endpoint(self):
+        with mock.patch.object(server, "qwen_status", return_value=(True, "ready")):
+            with urlopen(self.base + "/api/config", timeout=10) as response:
+                data = json.load(response)
+        self.assertEqual(data["default_planner"], "qwen")
+        self.assertFalse(data["planners"]["gemini"]["available"])
+        self.assertEqual(data["planners"]["qwen"]["defaults"], {"temperature": 0.1, "top_p": 0.9, "seed": 42})
+        self.assertNotIn(FAKE_KEY, json.dumps(data))
+
+
 if __name__ == "__main__":
     unittest.main()
