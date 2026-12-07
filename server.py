@@ -1,4 +1,4 @@
-"""Serve the story-to-comic website and its Gemini backend."""
+"""Serve the story-to-comic website and its story planners (Gemini or local Qwen via Ollama)."""
 
 import base64
 import json
@@ -7,6 +7,8 @@ import re
 import ssl
 import secrets
 import sqlite3
+import sys
+import time
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -34,6 +36,16 @@ class GeminiError(RuntimeError):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
+
+
+class BadRequest(ValueError):
+    """A request the user can fix; the message is shown to them as-is."""
+
+
+def log(message):
+    """Write one server log line to stderr. Never pass API keys or story text here."""
+    sys.stderr.write(f"[{datetime.now().strftime('%H:%M:%S')}] {message}\n")
+    sys.stderr.flush()
 
 
 def load_local_env():
@@ -65,6 +77,40 @@ def gemini_request(model, payload):
         raise GeminiError(f"Gemini returned HTTP {error.code}: {detail[:220]}", status=error.code) from error
     except URLError as error:
         raise GeminiError("Could not reach Gemini. Check the internet connection.") from error
+
+
+TRANSIENT_STATUSES = {500, 503, 504}  # Gemini overload/timeouts that usually clear within seconds
+GEMINI_MAX_ATTEMPTS = 3
+
+
+def gemini_text_model():
+    return os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash")
+
+
+def gemini_image_model():
+    return os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+
+
+def gemini_call(model, payload, purpose, max_attempts=1):
+    """Call Gemini, logging each attempt. Transient errors (503 etc.) are retried up to max_attempts."""
+    delay = float(os.environ.get("GEMINI_RETRY_DELAY", "2"))
+    for attempt in range(1, max_attempts + 1):
+        start = time.perf_counter()
+        try:
+            response = gemini_request(model, payload)
+            log(f"gemini {purpose} model={model} attempt={attempt} ok in {time.perf_counter() - start:.1f}s")
+            return response
+        except GeminiError as error:
+            log(f"gemini {purpose} model={model} attempt={attempt} failed status={error.status} "
+                f"in {time.perf_counter() - start:.1f}s")
+            if error.status not in TRANSIENT_STATUSES:
+                raise
+            if attempt == max_attempts:
+                if max_attempts > 1:
+                    raise GeminiError(f"Gemini is busy (HTTP {error.status}) after {max_attempts} attempts. "
+                                      "Try again in a minute or switch to Local Qwen.", status=error.status) from error
+                raise
+            time.sleep(delay * attempt)
 
 
 def first_part(response, kind):
@@ -151,12 +197,17 @@ def normalize_plan(plan):
             "character_guide": _text(plan.get("character_guide")), "characters": characters, "panels": panels}
 
 
-def request_plan(story, count, style):
-    response = gemini_request(os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash"), {
+def gemini_plan_text(story, count, style):
+    response = gemini_call(gemini_text_model(), {
         "contents": [{"parts": [{"text": plan_prompt(story, count, style)}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseSchema": PLAN_SCHEMA}})
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": PLAN_SCHEMA}},
+        "plan", max_attempts=GEMINI_MAX_ATTEMPTS)
+    return first_part(response, "text")
+
+
+def request_plan(story, count, style):
     try:
-        return normalize_plan(json.loads(first_part(response, "text")))
+        return normalize_plan(json.loads(gemini_plan_text(story, count, style)))
     except ValueError:  # not valid JSON; validate_plan will reject the empty plan
         return normalize_plan({})
 
@@ -214,12 +265,13 @@ def validate_plan(plan, count):
 
 
 def plan_with_retry(story, count, style):
-    """Ask Gemini for a plan; if it fails validation, ask once more before giving up."""
-    for attempt in range(2):
+    """Ask Gemini for a plan; if it fails validation, ask once more. Returns (plan, attempts)."""
+    for attempt in range(1, 3):
         plan = request_plan(story, count, style)
         problems = validate_plan(plan, count)
+        log(f"plan planner=gemini attempt={attempt} " + ("valid" if not problems else f"invalid: {'; '.join(problems[:3])}"))
         if not problems:
-            return plan
+            return plan, attempt
     raise GeminiError("Gemini's story plan did not pass our checks twice "
                       f"({'; '.join(problems[:3])}). Please try again or simplify the story.")
 
@@ -244,17 +296,20 @@ def images_enabled():
 
 
 def make_comic(story, count, style):
-    plan = plan_with_retry(story, count, style)
+    start = time.perf_counter()
+    plan, attempts = plan_with_retry(story, count, style)
+    info = {"planner": "gemini", "inference": "live", "planner_model": gemini_text_model(),
+            "plan_attempts": attempts, "plan_seconds": round(time.perf_counter() - start, 1)}
     panels = plan["panels"]
     if not images_enabled():
-        return {**plan, "main_character": plan["main_character"] or "Your character",
+        return {**plan, **info, "main_character": plan["main_character"] or "Your character",
                 "mode": "gemini-text-only", "warning": None}
     warning, made = None, 0
     for panel in panels:
         try:
-            picture = gemini_request(os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image"), {
+            picture = gemini_call(gemini_image_model(), {
                 "contents": [{"parts": [{"text": image_prompt(plan, panel, style)}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]}})
+                "generationConfig": {"responseModalities": ["IMAGE"]}}, f"image panel={panel['panel_number']}")
             inline = first_part(picture, "inlineData")
             data = inline["data"]
             base64.b64decode(data, validate=True)
@@ -266,7 +321,11 @@ def make_comic(story, count, style):
                 break  # quota exhausted: further image requests would fail too
             warning = f"Panel {panel['panel_number']} image failed: {error}"
     mode = "gemini" if made == len(panels) else "gemini-partial" if made else "gemini-text-only"
-    return {**plan, "main_character": plan["main_character"] or "Your character", "mode": mode, "warning": warning}
+    return {**plan, **info, "main_character": plan["main_character"] or "Your character", "mode": mode,
+            "warning": warning}
+
+
+RULE_BASED_WARNING = "Rule-based preview: the story was split by sentences. No AI model was used."
 
 
 def local_preview(story, count):
@@ -284,7 +343,30 @@ def local_preview(story, count):
         panels.append({"panel_number": i + 1, "setting": "", "mood": "", "scene": caption[:300],
                        "caption": caption[:180], "character_ids": [], "dialogue": []})
     return {"title": "", "main_character": "Your character", "character_guide": "", "characters": [],
-            "panels": panels, "mode": "local-preview", "warning": None}
+            "panels": panels, "mode": "local-preview", "planner": "rule-based", "inference": "rule-based",
+            "planner_model": None, "warning": RULE_BASED_WARNING}
+
+
+PLANNERS = ("gemini", "rule-based")
+
+
+def resolve_planner(requested):
+    """Pick the story planner for a request. Never falls back silently from an explicit AI choice."""
+    has_key = bool(os.environ.get("GEMINI_API_KEY"))
+    if requested is None:  # older clients: keep the original behaviour, now clearly labelled
+        return "gemini" if has_key else "rule-based"
+    if requested not in PLANNERS:
+        raise BadRequest(f"Unknown story planner {str(requested)[:20]!r}. Choose one of: {', '.join(PLANNERS)}.")
+    if requested == "gemini" and not has_key:
+        raise BadRequest("Gemini is not configured on this server (no GEMINI_API_KEY). "
+                         "Choose Local Qwen or the rule-based preview instead.")
+    return requested
+
+
+def generate_comic(story, count, style, planner, payload):
+    if planner == "gemini":
+        return make_comic(story, count, style)
+    return local_preview(story, count)
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
@@ -356,10 +438,19 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 self._json(400, {"error": "Add a little more story first."})
                 return
             style = str(payload.get("style", "Storybook color"))[:60]
-            if os.environ.get("GEMINI_API_KEY"):
-                self._json(200, make_comic(story, count, style))
-                return
-            self._json(200, local_preview(story, count))
+            planner = resolve_planner(payload.get("planner"))
+            start = time.perf_counter()
+            try:
+                result = generate_comic(story, count, style, planner, payload)
+            except RuntimeError as error:
+                log(f"comic planner={planner} panels={count} story_chars={len(story)} FAILED "
+                    f"after {time.perf_counter() - start:.1f}s: {error}")
+                raise
+            log(f"comic planner={planner} panels={count} story_chars={len(story)} inference={result['inference']} "
+                f"mode={result['mode']} in {time.perf_counter() - start:.1f}s")
+            self._json(200, result)
+        except BadRequest as error:
+            self._json(400, {"error": str(error)})
         except RuntimeError as error:
             self._json(502, {"error": str(error)})
         except (ValueError, TypeError, json.JSONDecodeError, KeyError):
@@ -403,8 +494,18 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def startup_report():
+    """Log, once at startup, which planners and image settings are active (no secrets)."""
+    if os.environ.get("GEMINI_API_KEY"):
+        log(f"Gemini planner: configured, model {gemini_text_model()}")
+        log(f"Gemini images: {'ON, model ' + gemini_image_model() if images_enabled() else 'off (GEMINI_IMAGES=off)'}")
+    else:
+        log("Gemini planner: NOT configured (no GEMINI_API_KEY); Gemini requests will be refused")
+
+
 if __name__ == "__main__":
     load_local_env()
     address = (os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000")))
+    startup_report()
     print(f"Draw Me a Story running at http://{address[0]}:{address[1]}")
     ThreadingHTTPServer(address, SiteHandler).serve_forever()

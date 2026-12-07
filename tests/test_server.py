@@ -19,6 +19,9 @@ from urllib.request import Request, urlopen
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import server  # noqa: E402
 
+LOG_LINES = []
+server.log = LOG_LINES.append  # keep test output quiet and let tests inspect the server log
+
 FAKE_KEY = "test-key-not-real"
 STORY = ("Milo the fox found a tiny door beneath the old apple tree. He knocked three times. "
          "A shy moon rabbit invited him to share the night sky.")
@@ -66,7 +69,10 @@ class FakeGemini:
         prompt = payload["contents"][0]["parts"][0]["text"]
         if "responseSchema" in payload["generationConfig"]:
             self.text_calls.append(prompt)
-            return text_response(self.plans.pop(0))
+            reply = self.plans.pop(0)
+            if isinstance(reply, Exception):
+                raise reply
+            return text_response(reply)
         self.image_calls.append(prompt)
         reply = self.images.pop(0) if self.images else image_response()
         if isinstance(reply, Exception):
@@ -341,6 +347,88 @@ class HttpEndpointTests(unittest.TestCase):
         status, data = self.post({"story": "Too short", "count": 4})
         self.assertEqual(status, 400)
         self.assertIn("error", data)
+
+
+def gemini_busy(status=503):
+    return server.GeminiError(f"Gemini returned HTTP {status}: busy", status=status)
+
+
+class GeminiRetryTests(unittest.TestCase):
+    """Bounded retries for transient Gemini errors; Gemini is always faked."""
+
+    def setUp(self):
+        for patcher in (mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY, "GEMINI_IMAGES": "off"}),
+                        mock.patch.object(server.time, "sleep")):
+            self.sleep = patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_comic(self, fake):
+        with mock.patch.object(server, "gemini_request", fake):
+            return server.make_comic(STORY, 3, "Storybook color")
+
+    def test_503_is_retried_then_succeeds(self):
+        fake = FakeGemini([gemini_busy(), gemini_busy(), good_plan()])
+        result = self.run_comic(fake)
+        self.assertEqual(len(fake.text_calls), 3)
+        self.assertEqual(result["mode"], "gemini-text-only")
+        self.assertEqual(self.sleep.call_count, 2)
+
+    def test_503_retries_are_bounded(self):
+        fake = FakeGemini([gemini_busy()] * 5)
+        with self.assertRaises(server.GeminiError) as caught:
+            self.run_comic(fake)
+        self.assertEqual(len(fake.text_calls), server.GEMINI_MAX_ATTEMPTS)
+        self.assertIn("after 3 attempts", str(caught.exception))
+        self.assertIn("Local Qwen", str(caught.exception))
+
+    def test_non_transient_errors_are_not_retried(self):
+        fake = FakeGemini([gemini_busy(400), good_plan()])
+        with self.assertRaises(server.GeminiError):
+            self.run_comic(fake)
+        self.assertEqual(len(fake.text_calls), 1)
+        self.sleep.assert_not_called()
+
+    def test_image_503_is_not_retried(self):
+        with mock.patch.dict(os.environ, {"GEMINI_IMAGES": "on"}):
+            fake = FakeGemini([good_plan()], [gemini_busy(), image_response(), image_response()])
+            result = self.run_comic(fake)
+        self.assertEqual(len(fake.image_calls), 3)
+        self.assertEqual(result["mode"], "gemini-partial")
+
+    def test_result_is_labelled_as_live_gemini(self):
+        result = self.run_comic(FakeGemini([good_plan()]))
+        self.assertEqual(result["planner"], "gemini")
+        self.assertEqual(result["inference"], "live")
+        self.assertEqual(result["planner_model"], server.gemini_text_model())
+        self.assertEqual(result["plan_attempts"], 1)
+        self.assertIsInstance(result["plan_seconds"], float)
+
+    def test_logs_never_contain_the_key(self):
+        LOG_LINES.clear()
+        self.run_comic(FakeGemini([gemini_busy(), good_plan()]))
+        self.assertTrue(any("attempt=1 failed status=503" in line for line in LOG_LINES))
+        self.assertTrue(all(FAKE_KEY not in line for line in LOG_LINES))
+
+
+class PlannerLabelTests(unittest.TestCase):
+    def test_rule_based_preview_is_never_labelled_as_ai(self):
+        result = server.local_preview(STORY, 3)
+        self.assertEqual(result["planner"], "rule-based")
+        self.assertEqual(result["inference"], "rule-based")
+        self.assertIsNone(result["planner_model"])
+        self.assertIn("No AI model was used", result["warning"])
+
+    def test_resolve_planner(self):
+        with mock.patch.dict(os.environ, {"GEMINI_API_KEY": FAKE_KEY}):
+            self.assertEqual(server.resolve_planner(None), "gemini")
+            self.assertEqual(server.resolve_planner("rule-based"), "rule-based")
+        with mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(server.resolve_planner(None), "rule-based")
+            with self.assertRaises(server.BadRequest) as caught:
+                server.resolve_planner("gemini")
+            self.assertIn("not configured", str(caught.exception))
+        with self.assertRaises(server.BadRequest):
+            server.resolve_planner("gpt")
 
 
 if __name__ == "__main__":
