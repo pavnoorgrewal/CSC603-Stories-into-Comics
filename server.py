@@ -1,4 +1,4 @@
-"""Serve the story-to-comic website and its Gemini backend."""
+"""Serve the story-to-comic website and its story planners (Gemini or local Qwen via Ollama)."""
 
 import base64
 import json
@@ -7,6 +7,8 @@ import re
 import ssl
 import secrets
 import sqlite3
+import sys
+import time
 from datetime import datetime, timezone
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from http.cookies import SimpleCookie
@@ -34,6 +36,16 @@ class GeminiError(RuntimeError):
     def __init__(self, message, status=None):
         super().__init__(message)
         self.status = status
+
+
+class BadRequest(ValueError):
+    """A request the user can fix; the message is shown to them as-is."""
+
+
+def log(message):
+    """Write one server log line to stderr. Never pass API keys or story text here."""
+    sys.stderr.write(f"[{datetime.now().strftime('%H:%M:%S')}] {message}\n")
+    sys.stderr.flush()
 
 
 def load_local_env():
@@ -67,6 +79,45 @@ def gemini_request(model, payload):
         raise GeminiError("Could not reach Gemini. Check the internet connection.") from error
 
 
+TRANSIENT_STATUSES = {500, 503, 504}  # Gemini overload/timeouts that usually clear within seconds
+GEMINI_MAX_ATTEMPTS = 3
+
+
+def gemini_text_model():
+    return os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash")
+
+
+def gemini_image_model():
+    return os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image")
+
+
+def gemini_call(model, payload, purpose, max_attempts=1):
+    """Call Gemini, logging each attempt. Transient errors (503 etc.) are retried up to max_attempts."""
+    delay = float(os.environ.get("GEMINI_RETRY_DELAY", "2"))
+    for attempt in range(1, max_attempts + 1):
+        start = time.perf_counter()
+        try:
+            response = gemini_request(model, payload)
+            usage = response.get("usageMetadata") or {}
+            tokens = " ".join(f"{label}={usage[key]}" for key, label in (
+                ("promptTokenCount", "tokens_in"), ("candidatesTokenCount", "tokens_out"),
+                ("thoughtsTokenCount", "tokens_thinking"), ("totalTokenCount", "tokens_total")) if key in usage)
+            log(f"gemini {purpose} model={model} attempt={attempt} ok in {time.perf_counter() - start:.1f}s"
+                f"{' ' + tokens if tokens else ''}")
+            return response
+        except GeminiError as error:
+            log(f"gemini {purpose} model={model} attempt={attempt} failed status={error.status} "
+                f"in {time.perf_counter() - start:.1f}s")
+            if error.status not in TRANSIENT_STATUSES:
+                raise
+            if attempt == max_attempts:
+                if max_attempts > 1:
+                    raise GeminiError(f"Gemini is busy (HTTP {error.status}) after {max_attempts} attempts. "
+                                      "Try again in a minute or switch to Local Qwen.", status=error.status) from error
+                raise
+            time.sleep(delay * attempt)
+
+
 def first_part(response, kind):
     for candidate in response.get("candidates", []):
         for part in candidate.get("content", {}).get("parts", []):
@@ -92,6 +143,21 @@ PLAN_SCHEMA = {"type": "OBJECT", "properties": {
     "characters": {"type": "ARRAY", "items": CHARACTER_SCHEMA},
     "panels": {"type": "ARRAY", "items": PANEL_SCHEMA}},
     "required": ["title", "main_character", "character_guide", "characters", "panels"]}
+
+
+def to_json_schema(schema):
+    """Convert the Gemini (OpenAPI-subset, uppercase types) schema to standard JSON Schema for Ollama."""
+    out = {"type": schema["type"].lower()}
+    if "properties" in schema:
+        out["properties"] = {name: to_json_schema(value) for name, value in schema["properties"].items()}
+        out["required"] = list(schema.get("required", []))
+        out["additionalProperties"] = False
+    if "items" in schema:
+        out["items"] = to_json_schema(schema["items"])
+    return out
+
+
+QWEN_SCHEMA = to_json_schema(PLAN_SCHEMA)  # same structure for both planners
 
 
 def plan_prompt(story, count, style):
@@ -151,12 +217,103 @@ def normalize_plan(plan):
             "character_guide": _text(plan.get("character_guide")), "characters": characters, "panels": panels}
 
 
-def request_plan(story, count, style):
-    response = gemini_request(os.environ.get("GEMINI_TEXT_MODEL", "gemini-3.5-flash"), {
+def gemini_plan_text(story, count, style):
+    response = gemini_call(gemini_text_model(), {
         "contents": [{"parts": [{"text": plan_prompt(story, count, style)}]}],
-        "generationConfig": {"responseMimeType": "application/json", "responseSchema": PLAN_SCHEMA}})
+        "generationConfig": {"responseMimeType": "application/json", "responseSchema": PLAN_SCHEMA}},
+        "plan", max_attempts=GEMINI_MAX_ATTEMPTS)
+    return first_part(response, "text")
+
+
+class LocalModelError(RuntimeError):
+    """The local Qwen model (Ollama) could not produce a plan."""
+
+
+QWEN_DEFAULTS = {"temperature": 0.1, "top_p": 0.9, "seed": 42}
+
+
+def ollama_url():
+    return os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434").rstrip("/")
+
+
+def qwen_model():
+    return os.environ.get("QWEN_MODEL", "qwen2.5:7b-instruct")
+
+
+def ollama_request(path, payload, timeout=300):
+    request = Request(ollama_url() + path, data=json.dumps(payload).encode(),
+                      headers={"Content-Type": "application/json"}, method="POST")
     try:
-        return normalize_plan(json.loads(first_part(response, "text")))
+        with urlopen(request, timeout=timeout) as response:
+            return json.load(response)
+    except HTTPError as error:
+        try:
+            detail = str(json.load(error).get("error", ""))
+        except (ValueError, OSError):
+            detail = ""
+        raise LocalModelError(f"Local Qwen (Ollama) returned HTTP {error.code}: {detail[:200]}") from error
+    except (URLError, OSError) as error:
+        raise LocalModelError(f"Local Qwen is not reachable at {ollama_url()}. Start it with `ollama serve`, "
+                              "or choose Gemini.") from error
+
+
+def qwen_status():
+    """(available, reason) for the configured Qwen model, using a quick local check."""
+    try:
+        with urlopen(Request(ollama_url() + "/api/tags"), timeout=1.5) as response:
+            names = {m.get("name") for m in json.load(response).get("models", [])}
+    except (URLError, OSError, ValueError):
+        return False, f"Ollama is not running at {ollama_url()} (start it with `ollama serve`)"
+    if qwen_model() not in names:
+        return False, f"model {qwen_model()} is not installed in Ollama (`ollama pull {qwen_model()}`)"
+    return True, "ready"
+
+
+def qwen_options(raw):
+    """Validate Qwen sampling options from a request; missing values use QWEN_* env vars or the defaults."""
+    raw = raw if isinstance(raw, dict) else {}
+    defaults = {"temperature": float(os.environ.get("QWEN_TEMPERATURE", QWEN_DEFAULTS["temperature"])),
+                "top_p": float(os.environ.get("QWEN_TOP_P", QWEN_DEFAULTS["top_p"])),
+                "seed": int(os.environ.get("QWEN_SEED", QWEN_DEFAULTS["seed"]))}
+    try:
+        temperature = float(raw.get("temperature", defaults["temperature"]))
+        top_p = float(raw.get("top_p", defaults["top_p"]))
+        seed = raw.get("seed", defaults["seed"])
+        if isinstance(seed, bool) or float(seed) != int(float(seed)):
+            raise ValueError
+        seed = int(float(seed))
+    except (TypeError, ValueError):
+        raise BadRequest("Qwen settings must be numbers (temperature, top_p) and a whole-number seed.") from None
+    if not 0 <= temperature <= 2:
+        raise BadRequest("Qwen temperature must be between 0 and 2.")
+    if not 0 < top_p <= 1:
+        raise BadRequest("Qwen top_p must be greater than 0 and at most 1.")
+    if not 0 <= seed <= 2**31 - 1:
+        raise BadRequest("Qwen seed must be between 0 and 2147483647.")
+    return {"temperature": temperature, "top_p": top_p, "seed": seed}
+
+
+def qwen_plan_text(story, count, style, options, attempt):
+    # A retry with the same seed at low temperature would usually repeat the same invalid plan.
+    sampling = {**options, "seed": options["seed"] + attempt - 1}
+    start = time.perf_counter()
+    response = ollama_request("/api/chat", {
+        "model": qwen_model(), "stream": False, "format": QWEN_SCHEMA, "options": sampling, "keep_alive": "30m",
+        "messages": [{"role": "user", "content": plan_prompt(story, count, style)}]})
+    ns = 1e9
+    log(f"qwen plan model={qwen_model()} attempt={attempt} temperature={sampling['temperature']} "
+        f"top_p={sampling['top_p']} seed={sampling['seed']} ok in {time.perf_counter() - start:.1f}s "
+        f"(model load {response.get('load_duration', 0) / ns:.1f}s, {response.get('eval_count', 0)} tokens)")
+    return response.get("message", {}).get("content", "")
+
+
+def request_plan(story, count, style, planner="gemini", options=None, attempt=1):
+    if planner == "qwen":
+        text = qwen_plan_text(story, count, style, options or qwen_options({}), attempt)
+    else:
+        text = gemini_plan_text(story, count, style)
+    try:
+        return normalize_plan(json.loads(text))
     except ValueError:  # not valid JSON; validate_plan will reject the empty plan
         return normalize_plan({})
 
@@ -213,29 +370,74 @@ def validate_plan(plan, count):
     return problems
 
 
-def plan_with_retry(story, count, style):
-    """Ask Gemini for a plan; if it fails validation, ask once more before giving up."""
-    for attempt in range(2):
-        plan = request_plan(story, count, style)
+def plan_with_retry(story, count, style, planner="gemini", options=None):
+    """Ask the planner for a plan; if it fails validation, ask once more. Returns (plan, attempts)."""
+    for attempt in range(1, 3):
+        plan = request_plan(story, count, style, planner, options, attempt)
         problems = validate_plan(plan, count)
+        log(f"plan planner={planner} attempt={attempt} " + ("valid" if not problems else f"invalid: {'; '.join(problems[:3])}"))
         if not problems:
-            return plan
-    raise GeminiError("Gemini's story plan did not pass our checks twice "
-                      f"({'; '.join(problems[:3])}). Please try again or simplify the story.")
+            return plan, attempt
+    error = LocalModelError if planner == "qwen" else GeminiError
+    name = "Local Qwen" if planner == "qwen" else "Gemini"
+    raise error(f"{name}'s story plan did not pass our checks twice "
+                f"({'; '.join(problems[:3])}). Please try again or simplify the story.")
 
 
-def image_prompt(plan, panel, style):
+def image_prompt(plan, panel, style, with_reference=False):
     cast = {c["id"]: c for c in plan["characters"]}
     present = [cast[i] for i in panel["character_ids"] if i in cast]
     if present:
         looks = " ".join(f"{c['name']}: {c['appearance']}." for c in present)
     else:
         looks = plan["character_guide"] or "none"
+    reference = (" The attached image is the character reference sheet for this comic: draw every character "
+                 "who appears exactly as they look there (face, hair, skin tone, clothes, proportions). "
+                 "Use the sheet only for appearance, not for pose, layout or background.") if with_reference else ""
     return (
         f"Draw one polished comic panel in {style} style. Setting: {panel['setting']}. Mood: {panel['mood']}. "
-        f"Characters (keep their appearance consistent): {looks} Scene: {panel['scene']}. "
+        f"Characters (keep their appearance consistent): {looks} Scene: {panel['scene']}.{reference} "
         "No text, captions, logos, or speech balloons in the image."
     )
+
+
+def reference_sheet_prompt(plan, style):
+    cast = " ".join(f"{c['name']}: {c['appearance']}." for c in plan["characters"])
+    return (
+        f"Draw a character reference sheet in {style} style for a comic. Show each of these characters once, "
+        f"full body, standing side by side facing the viewer, evenly lit on a plain white background: {cast} "
+        "Make each character's face, hair, skin tone, clothes and proportions clear and distinctive. "
+        "No text, names, labels, logos or speech balloons in the image."
+    )
+
+
+IMAGE_CONDITIONING = ("text", "reference")
+
+
+def image_conditioning(requested=None):
+    """'text' (baseline: appearance described in words) or 'reference' (one character sheet, sent with each panel)."""
+    value = requested if requested is not None else os.environ.get("GEMINI_IMAGE_CONDITIONING", "text")
+    value = str(value).strip().lower()
+    if value not in IMAGE_CONDITIONING:
+        raise BadRequest(f"Unknown image conditioning {value[:20]!r}. Choose text or reference.")
+    return value
+
+
+def default_conditioning():
+    try:
+        return image_conditioning()
+    except BadRequest:
+        return "text"
+
+
+def gemini_image(parts, purpose):
+    """One Gemini image call. Returns (mime_type, base64_data)."""
+    picture = gemini_call(gemini_image_model(), {"contents": [{"parts": parts}],
+                                                 "generationConfig": {"responseModalities": ["IMAGE"]}}, purpose)
+    inline = first_part(picture, "inlineData")
+    data = inline["data"]
+    base64.b64decode(data, validate=True)
+    return inline.get("mimeType", "image/png"), data
 
 
 def images_enabled():
@@ -243,30 +445,71 @@ def images_enabled():
     return os.environ.get("GEMINI_IMAGES", "on").strip().lower() not in ("off", "false", "0", "no")
 
 
-def make_comic(story, count, style):
-    plan = plan_with_retry(story, count, style)
+QUOTA_WARNING = "Gemini image quota is used up for this key, so panels without images show scene cards."
+
+
+def make_comic(story, count, style, planner="gemini", options=None, conditioning="text"):
+    """Plan the comic with Gemini or local Qwen, then add Gemini images if they are enabled.
+
+    conditioning="reference" first draws one character reference sheet and sends it with every panel request;
+    if the sheet cannot be made, the panels fall back to the text-only baseline (and the result says so)."""
+    if planner == "qwen":
+        options = options or qwen_options({})
+    start = time.perf_counter()
+    plan, attempts = plan_with_retry(story, count, style, planner, options)
+    info = {"planner": planner, "inference": "live",
+            "planner_model": qwen_model() if planner == "qwen" else gemini_text_model(),
+            "plan_attempts": attempts, "plan_seconds": round(time.perf_counter() - start, 1)}
+    if planner == "qwen":
+        info["qwen_options"] = {**options, "seed_used": options["seed"] + attempts - 1}
+    if not images_enabled() or not os.environ.get("GEMINI_API_KEY"):
+        return {**plan, **info, "main_character": plan["main_character"] or "Your character",
+                "mode": f"{planner}-text-only", "warning": None}
+    return {**plan, **info, "main_character": plan["main_character"] or "Your character",
+            **draw_images(plan, style, conditioning, planner)}
+
+
+def draw_images(plan, style, conditioning="text", planner="gemini"):
+    """Add Gemini images to plan["panels"] in place. Returns the image fields of the result (mode, warning, ...)."""
     panels = plan["panels"]
-    if not images_enabled():
-        return {**plan, "main_character": plan["main_character"] or "Your character",
-                "mode": "gemini-text-only", "warning": None}
-    warning, made = None, 0
-    for panel in panels:
+    warning, made, calls, reference = None, 0, 0, None
+    image_start = time.perf_counter()
+    info = {"image_model": gemini_image_model(), "image_conditioning": conditioning}
+    quota_hit = False
+    if conditioning == "reference" and plan["characters"]:
+        calls += 1
         try:
-            picture = gemini_request(os.environ.get("GEMINI_IMAGE_MODEL", "gemini-3.1-flash-image"), {
-                "contents": [{"parts": [{"text": image_prompt(plan, panel, style)}]}],
-                "generationConfig": {"responseModalities": ["IMAGE"]}})
-            inline = first_part(picture, "inlineData")
-            data = inline["data"]
-            base64.b64decode(data, validate=True)
-            panel["image"] = f"data:{inline.get('mimeType', 'image/png')};base64,{data}"
+            reference = gemini_image([{"text": reference_sheet_prompt(plan, style)}], "image reference-sheet")
+            info["reference_image"] = f"data:{reference[0]};base64,{reference[1]}"
+        except (RuntimeError, ValueError, KeyError) as error:
+            quota_hit = getattr(error, "status", None) == 429
+            warning = QUOTA_WARNING if quota_hit else (
+                f"Character reference sheet failed ({error}); panels used text-only conditioning.")
+            info["image_conditioning"] = "text (reference sheet failed)"
+    elif conditioning == "reference":
+        info["image_conditioning"] = "text (no characters for a reference sheet)"
+    for panel in [] if quota_hit else panels:
+        parts = [{"text": image_prompt(plan, panel, style, with_reference=bool(reference))}]
+        if reference:
+            parts.append({"inlineData": {"mimeType": reference[0], "data": reference[1]}})
+        calls += 1
+        try:
+            mime, data = gemini_image(parts, f"image panel={panel['panel_number']}"
+                                             f"{' +reference' if reference else ''}")
+            panel["image"] = f"data:{mime};base64,{data}"
             made += 1
         except (RuntimeError, ValueError, KeyError) as error:
             if getattr(error, "status", None) == 429:
-                warning = "Gemini image quota is used up for this key, so panels without images show scene cards."
+                warning = QUOTA_WARNING
                 break  # quota exhausted: further image requests would fail too
             warning = f"Panel {panel['panel_number']} image failed: {error}"
-    mode = "gemini" if made == len(panels) else "gemini-partial" if made else "gemini-text-only"
-    return {**plan, "main_character": plan["main_character"] or "Your character", "mode": mode, "warning": warning}
+    info["image_calls"] = calls
+    info["image_seconds"] = round(time.perf_counter() - image_start, 1)
+    mode = planner if made == len(panels) else f"{planner}-partial" if made else f"{planner}-text-only"
+    return {**info, "mode": mode, "warning": warning}
+
+
+RULE_BASED_WARNING = "Rule-based preview: the story was split by sentences. No AI model was used."
 
 
 def local_preview(story, count):
@@ -284,7 +527,48 @@ def local_preview(story, count):
         panels.append({"panel_number": i + 1, "setting": "", "mood": "", "scene": caption[:300],
                        "caption": caption[:180], "character_ids": [], "dialogue": []})
     return {"title": "", "main_character": "Your character", "character_guide": "", "characters": [],
-            "panels": panels, "mode": "local-preview", "warning": None}
+            "panels": panels, "mode": "local-preview", "planner": "rule-based", "inference": "rule-based",
+            "planner_model": None, "warning": RULE_BASED_WARNING}
+
+
+PLANNERS = ("gemini", "qwen", "rule-based")
+
+
+def resolve_planner(requested):
+    """Pick the story planner for a request. Never falls back silently from an explicit AI choice."""
+    has_key = bool(os.environ.get("GEMINI_API_KEY"))
+    if requested is None:  # older clients: keep the original behaviour, now clearly labelled
+        return "gemini" if has_key else "rule-based"
+    if requested not in PLANNERS:
+        raise BadRequest(f"Unknown story planner {str(requested)[:20]!r}. Choose one of: {', '.join(PLANNERS)}.")
+    if requested == "gemini" and not has_key:
+        raise BadRequest("Gemini is not configured on this server (no GEMINI_API_KEY). "
+                         "Choose Local Qwen or the rule-based preview instead.")
+    return requested
+
+
+def generate_comic(story, count, style, planner, payload):
+    if planner == "rule-based":
+        return local_preview(story, count)
+    conditioning = image_conditioning(payload.get("image_conditioning"))
+    options = qwen_options(payload.get("qwen")) if planner == "qwen" else None
+    return make_comic(story, count, style, planner, options, conditioning)
+
+
+def config_info():
+    """What the frontend needs to offer the planner choices (no secrets)."""
+    has_key = bool(os.environ.get("GEMINI_API_KEY"))
+    qwen_ok, qwen_reason = qwen_status()
+    default = "gemini" if has_key else "qwen" if qwen_ok else "rule-based"
+    return {"default_planner": default,
+            "planners": {
+                "gemini": {"available": has_key, "model": gemini_text_model(),
+                           "reason": "ready" if has_key else "no GEMINI_API_KEY on the server"},
+                "qwen": {"available": qwen_ok, "model": qwen_model(), "reason": qwen_reason,
+                         "defaults": qwen_options({})},
+                "rule-based": {"available": True, "model": None, "reason": "no AI: splits the story by sentences"}},
+            "images": {"enabled": images_enabled() and has_key, "model": gemini_image_model(),
+                       "conditioning": default_conditioning(), "conditioning_options": list(IMAGE_CONDITIONING)}}
 
 
 class SiteHandler(SimpleHTTPRequestHandler):
@@ -295,6 +579,9 @@ class SiteHandler(SimpleHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/healthz":
             self._json(200, {"status": "ok"})
+            return
+        if path == "/api/config":
+            self._json(200, config_info())
             return
         if path == "/api/stories":
             owner, new = self._owner()
@@ -356,10 +643,20 @@ class SiteHandler(SimpleHTTPRequestHandler):
                 self._json(400, {"error": "Add a little more story first."})
                 return
             style = str(payload.get("style", "Storybook color"))[:60]
-            if os.environ.get("GEMINI_API_KEY"):
-                self._json(200, make_comic(story, count, style))
-                return
-            self._json(200, local_preview(story, count))
+            planner = resolve_planner(payload.get("planner"))
+            start = time.perf_counter()
+            try:
+                result = generate_comic(story, count, style, planner, payload)
+            except RuntimeError as error:
+                log(f"comic planner={planner} panels={count} story_chars={len(story)} FAILED "
+                    f"after {time.perf_counter() - start:.1f}s: {error}")
+                raise
+            log(f"comic planner={planner} panels={count} story_chars={len(story)} inference={result['inference']} "
+                f"mode={result['mode']} conditioning={result.get('image_conditioning', '-')} "
+                f"image_calls={result.get('image_calls', 0)} in {time.perf_counter() - start:.1f}s")
+            self._json(200, result)
+        except BadRequest as error:
+            self._json(400, {"error": str(error)})
         except RuntimeError as error:
             self._json(502, {"error": str(error)})
         except (ValueError, TypeError, json.JSONDecodeError, KeyError):
@@ -403,8 +700,21 @@ class SiteHandler(SimpleHTTPRequestHandler):
         self.wfile.write(body)
 
 
+def startup_report():
+    """Log, once at startup, which planners and image settings are active (no secrets)."""
+    if os.environ.get("GEMINI_API_KEY"):
+        log(f"Gemini planner: configured, model {gemini_text_model()}")
+        log(f"Gemini images: {'ON, model ' + gemini_image_model() if images_enabled() else 'off (GEMINI_IMAGES=off)'}"
+            f"; default conditioning {os.environ.get('GEMINI_IMAGE_CONDITIONING', 'text')}")
+    else:
+        log("Gemini planner: NOT configured (no GEMINI_API_KEY); Gemini requests will be refused")
+    qwen_ok, qwen_reason = qwen_status()
+    log(f"Local Qwen planner: {qwen_model()} at {ollama_url()}: {qwen_reason}; defaults {qwen_options({})}")
+
+
 if __name__ == "__main__":
     load_local_env()
     address = (os.environ.get("HOST", "127.0.0.1"), int(os.environ.get("PORT", "8000")))
+    startup_report()
     print(f"Draw Me a Story running at http://{address[0]}:{address[1]}")
     ThreadingHTTPServer(address, SiteHandler).serve_forever()
