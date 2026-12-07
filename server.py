@@ -98,7 +98,12 @@ def gemini_call(model, payload, purpose, max_attempts=1):
         start = time.perf_counter()
         try:
             response = gemini_request(model, payload)
-            log(f"gemini {purpose} model={model} attempt={attempt} ok in {time.perf_counter() - start:.1f}s")
+            usage = response.get("usageMetadata") or {}
+            tokens = " ".join(f"{label}={usage[key]}" for key, label in (
+                ("promptTokenCount", "tokens_in"), ("candidatesTokenCount", "tokens_out"),
+                ("thoughtsTokenCount", "tokens_thinking"), ("totalTokenCount", "tokens_total")) if key in usage)
+            log(f"gemini {purpose} model={model} attempt={attempt} ok in {time.perf_counter() - start:.1f}s"
+                f"{' ' + tokens if tokens else ''}")
             return response
         except GeminiError as error:
             log(f"gemini {purpose} model={model} attempt={attempt} failed status={error.status} "

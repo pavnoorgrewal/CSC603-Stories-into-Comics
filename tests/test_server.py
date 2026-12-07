@@ -473,6 +473,14 @@ class GeminiRetryTests(unittest.TestCase):
         self.assertEqual(len(fake.text_calls), 1)
         self.sleep.assert_not_called()
 
+    def test_billed_token_counts_are_logged(self):
+        reply = text_response(good_plan())
+        reply["usageMetadata"] = {"promptTokenCount": 120, "candidatesTokenCount": 1120, "totalTokenCount": 1240}
+        LOG_LINES.clear()
+        with mock.patch.object(server, "gemini_request", return_value=reply):
+            server.gemini_call("m", {}, "image panel=1")
+        self.assertIn("tokens_in=120 tokens_out=1120 tokens_total=1240", LOG_LINES[-1])
+
     def test_image_503_is_not_retried(self):
         with mock.patch.dict(os.environ, {"GEMINI_IMAGES": "on"}):
             fake = FakeGemini([good_plan()], [gemini_busy(), image_response(), image_response()])
