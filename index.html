@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f7f5ef">
+  <title>Draw Me a Story — Story to comic studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root{--paper:#f7f5ef;--ink:#20241f;--muted:#777a71;--line:#e5e2d9;--orange:#f36e43;--green:#dce9c7;--white:#fffefa;--shadow:0 12px 34px #28251b12}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:'DM Sans',sans-serif}button,textarea{font:inherit}button{cursor:pointer}a{color:inherit;text-decoration:none}
+    .shell{max-width:1440px;min-height:100vh;margin:auto;display:grid;grid-template-columns:244px 1fr;background:var(--paper)}
+    aside{border-right:1px solid var(--line);padding:28px 18px;display:flex;flex-direction:column;min-height:100vh}
+    .brand{display:flex;align-items:center;gap:11px;padding:0 10px 34px;font-family:'Space Grotesk',sans-serif;font-weight:700;font-size:16px;letter-spacing:-.5px}
+    .brand-mark{width:38px;height:38px;flex:none;background:#fffefa;border:2px solid var(--ink);border-radius:11px;display:grid;place-items:center;box-shadow:3px 3px 0 var(--ink);transform:rotate(-4deg)}.brand-mark svg{width:30px;height:30px;display:block}
+    .side-label{font:10px 'DM Mono',monospace;letter-spacing:.13em;color:#a09d91;padding:0 12px 10px;text-transform:uppercase}
+    .nav{display:grid;gap:5px}.nav-item{border:0;background:transparent;text-align:left;padding:11px 12px;border-radius:10px;display:flex;align-items:center;gap:12px;font-size:13px;color:#686b62}.nav-item.active{background:#edeae1;color:var(--ink);font-weight:700}.nav-item .icon{font-size:17px;width:20px;text-align:center}
+    .side-bottom{margin-top:auto}.pro-card{border:1px solid #e9d0be;border-radius:14px;padding:15px;background:#fff8f0;margin:20px 2px}.pro-card strong{font:600 13px 'Space Grotesk'}.pro-card p{font-size:11px;line-height:1.5;color:#797368;margin:6px 0 12px}.pro-card button{background:var(--ink);color:white;border:0;border-radius:8px;padding:9px 11px;font-size:11px;font-weight:700;width:100%}.profile{display:flex;gap:10px;align-items:center;border-top:1px solid var(--line);padding:18px 8px 0}.avatar{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#dce9c7;font-weight:700;font-size:12px}.profile b{font-size:12px}.profile small{display:block;color:var(--muted);font-size:10px;margin-top:2px}
+    main{padding:0 44px 60px;min-width:0}.topbar{height:78px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--line)}.crumb{font-size:12px;color:var(--muted)}.crumb b{color:var(--ink)}.top-actions{display:flex;align-items:center;gap:16px}.help{width:27px;height:27px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;font-size:12px;color:var(--muted)}.save-status{font:10px 'DM Mono',monospace;color:#8d8f84;letter-spacing:.05em}.save-dot{display:inline-block;width:6px;height:6px;border-radius:50%;background:#77a66b;margin-right:6px}
+    .content{max-width:1040px;margin:0 auto}.hero{padding:42px 0 25px;display:flex;justify-content:space-between;align-items:flex-end;gap:20px}.eyebrow{font:10px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.14em;color:var(--orange);display:flex;gap:8px;align-items:center}.eyebrow:before{content:'';height:1px;width:20px;background:var(--orange)}h1{font:600 clamp(34px,4.2vw,52px)/1.04 'Space Grotesk',sans-serif;letter-spacing:-2.4px;margin:12px 0 10px}.hero p{margin:0;color:var(--muted);font-size:14px}.steps{display:flex;gap:7px;margin-bottom:4px}.step{font:10px 'DM Mono',monospace;border:1px solid var(--line);padding:8px 11px;border-radius:99px;color:#99998f}.step.active{border-color:var(--ink);background:var(--ink);color:white}
+    .workspace{display:grid;grid-template-columns:minmax(300px,.88fr) minmax(390px,1.12fr);gap:18px;align-items:stretch}.card{background:var(--white);border:1px solid #e8e5dc;border-radius:16px;box-shadow:var(--shadow)}.input-card{padding:22px;display:flex;flex-direction:column}.card-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:18px}.card-heading h2{font:600 16px 'Space Grotesk';letter-spacing:-.3px;margin:0}.mini-tag{font:9px 'DM Mono',monospace;color:#8d8c82;background:#f3f1eb;padding:6px 8px;border-radius:6px}.label{display:flex;justify-content:space-between;font-size:11px;font-weight:700;margin-bottom:8px}.label small{font:10px 'DM Mono',monospace;color:#aaa79c;font-weight:400}.story-input{resize:vertical;min-height:220px;border:1px solid #e7e4da;background:#fbfaf6;border-radius:10px;padding:14px;font-size:12px;line-height:1.75;color:#4f514a;outline:none;transition:.2s}.story-input:focus{border-color:#b5b9a9;box-shadow:0 0 0 3px #e7ebdf}.under-input{display:flex;justify-content:space-between;margin:8px 1px 20px;font:9px 'DM Mono',monospace;color:#aaa79c}.control-row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.control label{display:block;font-size:10px;color:#787a70;margin-bottom:7px}.select{width:100%;background:#fbfaf6;border:1px solid #e7e4da;border-radius:8px;padding:10px;font-size:11px;color:#44473f}.generate{margin-top:auto;padding-top:22px}.primary{width:100%;border:1px solid var(--ink);background:var(--orange);color:white;border-radius:10px;padding:13px 16px;font-weight:700;font-size:12px;box-shadow:3px 3px 0 var(--ink);transition:transform .15s,box-shadow .15s}.primary:hover{transform:translate(1px,1px);box-shadow:2px 2px 0 var(--ink)}.primary span{font-size:17px;vertical-align:-2px;margin-right:7px}.privacy{text-align:center;color:#a2a095;font-size:9px;margin:11px 0 0}
+    .preview-card{padding:22px;display:flex;flex-direction:column;min-width:0}.preview-head{display:flex;align-items:flex-start;justify-content:space-between;margin-bottom:15px}.preview-head h2{font:600 16px 'Space Grotesk';letter-spacing:-.3px;margin:0 0 4px}.preview-head p{margin:0;color:#98978e;font-size:10px}.badge{display:flex;gap:6px;align-items:center;border:1px solid #d9e5cf;background:#f1f6e9;padding:7px 9px;border-radius:99px;color:#668052;font:9px 'DM Mono',monospace}.badge i{width:5px;height:5px;background:#80a56a;border-radius:50%}.canvas{background:#f0eee7;border:1px solid #e8e5dc;border-radius:11px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:9px;flex:1}.panel{position:relative;background:white;border:1.5px solid #282a25;border-radius:5px;overflow:hidden;min-height:155px;box-shadow:2px 2px 0 #282a25}.art{width:100%;height:100%;min-height:155px;display:block}.panel-num{position:absolute;left:8px;top:8px;background:#fffefaee;border:1px solid #242620;border-radius:4px;padding:4px 6px;font:8px 'DM Mono',monospace}.panel-caption{position:absolute;bottom:8px;left:8px;right:8px;text-align:center;background:#fffdf1ed;border:1px solid #292a26;border-radius:99px;padding:6px 7px;font:600 8px 'DM Sans',sans-serif;color:#383b32;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+    .preview-foot{display:flex;align-items:center;justify-content:space-between;margin-top:15px}.character-chip{display:flex;align-items:center;gap:8px;color:#77796f;font-size:10px}.fox{width:24px;height:24px;border-radius:8px;background:#ffdfc7;display:grid;place-items:center;font-size:15px}.preview-actions{display:flex;gap:7px}.ghost{border:1px solid var(--line);background:white;border-radius:7px;padding:8px 10px;color:#5e6058;font-size:10px}.ghost:hover{background:#f6f4ee}.toast{position:fixed;bottom:25px;left:50%;transform:translate(-50%,20px);background:#20241f;color:white;padding:12px 18px;border-radius:10px;font-size:12px;opacity:0;transition:.25s;pointer-events:none;box-shadow:var(--shadow)}.toast.show{opacity:1;transform:translate(-50%,0)}
+    @media(max-width:1000px){.shell{grid-template-columns:205px 1fr}aside{padding:24px 12px}main{padding:0 25px 45px}.workspace{grid-template-columns:1fr}.input-card{min-height:450px}.preview-card{min-height:480px}}
+    @media(max-width:680px){.shell{display:block}aside{display:none}main{padding:0 16px 35px}.topbar{height:60px}.hero{padding:30px 0 20px;display:block}.steps{margin-top:18px}.workspace{display:flex;flex-direction:column}.input-card{min-height:0;padding:17px}.preview-card{padding:17px;min-height:450px}.story-input{min-height:165px}.canvas{gap:7px;padding:7px}.panel,.art{min-height:130px}.preview-foot{gap:8px}.ghost{padding:7px}.save-status{font-size:8px}}
+    .brand{font-size:18px}.side-label,.eyebrow{font-size:12px}.nav-item{font-size:15px}
+    .pro-card strong{font-size:15px}.pro-card p,.pro-card button{font-size:13px}.profile b{font-size:14px}.profile small{font-size:12px}
+    .crumb,.help{font-size:14px}.save-status{font-size:11px}.hero p{font-size:16px}.steps{flex-wrap:wrap}.step{font-size:11px}
+    .card-heading h2,.preview-head h2{font-size:18px}.mini-tag{font-size:11px}.label{font-size:13px}.label small{font-size:12px}
+    .story-input{font-size:14px}.under-input{font-size:11px}.control label{font-size:12px}.select{font-size:13px}
+    .primary{font-size:14px}.preview-head p{font-size:12px}.badge{font-size:11px}
+    .panel-num{font-size:10px}.panel-caption{font-size:11px;line-height:1.25;white-space:normal;border-radius:9px;max-height:47px;overflow:hidden}
+    .character-chip,.ghost{font-size:12px}.toast{font-size:14px}
+    .loading{display:none;align-items:center;justify-content:center;gap:9px;margin:14px 0 0;color:#484b43;font-size:13px;font-weight:600}.loading.show{display:flex}
+    .spinner{width:17px;height:17px;border:2px solid #d7d6cc;border-top-color:var(--ink);border-radius:50%;animation:spin .8s linear infinite}@keyframes spin{to{transform:rotate(360deg)}}
+    @media(prefers-reduced-motion:reduce){.spinner{animation:none;border-color:var(--ink)}}
+    @media(max-width:1000px){.hero{display:block}.steps{margin-top:18px}}
+    .scene-card{min-height:155px;height:100%;padding:34px 11px 58px;background:linear-gradient(#fcfbf5,#f2f0e7);display:flex;flex-direction:column;gap:7px;font-size:11px;color:#55584f}
+    .scene-setting{font:600 12px/1.3 'Space Grotesk',sans-serif;color:var(--ink)}.scene-text{line-height:1.4;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+    .scene-meta{display:flex;flex-wrap:wrap;gap:4px}.scene-tag{font:10px 'DM Mono',monospace;background:#fffefa;border:1px solid var(--line);border-radius:6px;padding:3px 6px;color:#686b62}.scene-tag.mood{background:#fff3e8;border-color:#f1cdb6;color:#b25a35}
+    .bubbles{display:flex;flex-direction:column;align-items:flex-start;gap:8px}.panel>.bubbles{position:absolute;top:32px;left:8px;right:8px}
+    .bubble{position:relative;max-width:92%;background:#fffefa;border:1.5px solid #282a25;border-radius:12px;padding:5px 8px;font-size:11px;line-height:1.3;color:#2c2e28}.bubble:nth-child(even){align-self:flex-end}
+    .bubble b{display:block;font:500 9px 'DM Mono',monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--orange)}
+    .bubble:after{content:'';position:absolute;left:12px;bottom:-6px;width:8px;height:8px;background:#fffefa;border-right:1.5px solid #282a25;border-bottom:1.5px solid #282a25;transform:rotate(45deg)}.bubble:nth-child(even):after{left:auto;right:12px}
+    @media(max-width:680px){.scene-card{min-height:130px}}
+    .preview-foot{flex-wrap:wrap;gap:8px}.preview-actions{flex-wrap:wrap}
+    .library{border:1px solid #e8e5dc;padding:22px;width:min(460px,calc(100vw - 32px));color:var(--ink)}.library::backdrop{background:#20241f55}
+    .library ol{list-style:none;margin:0;padding:0;display:grid;gap:8px}.library .empty{color:var(--muted);font-size:13px;margin:0}
+    .story-item{width:100%;text-align:left;border:1px solid var(--line);background:#fbfaf6;border-radius:10px;padding:11px 12px;color:var(--ink)}.story-item:hover{background:#f3f1eb}
+    .story-item b{display:block;font:600 14px 'Space Grotesk',sans-serif;margin-bottom:3px}.story-item small{font:11px 'DM Mono',monospace;color:var(--muted)}
+    [hidden]{display:none!important}.page-view{padding:36px 0 60px}.page-view h1{margin:6px 0 12px}.page-view .lead{color:var(--muted);font-size:16px;max-width:650px;line-height:1.6}.page-head{display:flex;justify-content:space-between;align-items:end;gap:16px;margin-bottom:24px}.page-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}.feature-card{padding:22px;min-height:170px}.feature-card h2{font:600 20px 'Space Grotesk';margin:0 0 10px}.feature-card p{font-size:14px;line-height:1.6;color:var(--muted)}.feature-card .ghost{margin-top:8px}.story-list{display:grid;gap:12px}.saved-card{padding:20px;display:flex;justify-content:space-between;align-items:center;gap:16px}.saved-card h2{font:600 18px 'Space Grotesk';margin:0 0 7px}.saved-card p{margin:0;color:var(--muted);font-size:13px}.saved-actions{display:flex;gap:8px;flex-wrap:wrap}.empty-state{padding:35px;text-align:center}.empty-state p{color:var(--muted)}.nav-item.current{background:#edeae1;color:var(--ink);font-weight:700}.nav-item.active:not(.current){background:transparent;color:#686b62;font-weight:400}
+    @media(max-width:680px){.page-grid{grid-template-columns:1fr}.page-head,.saved-card{display:block}.saved-actions{margin-top:15px}}
+    .planner-row,.qwen-row{margin-top:12px}.qwen-row{grid-template-columns:repeat(3,minmax(0,1fr))}.planner-row{grid-template-columns:1fr}
+    .planner-status{margin:7px 1px 0;font:11px/1.45 'DM Mono',monospace;color:#8d8c82}.planner-status.warn{color:#b25a35}
+    .preview-head .inference-note{margin-top:7px;font:500 11px/1.4 'DM Mono',monospace;color:#5f7a4c}.preview-head .inference-note.not-live{color:#b25a35}
+    .badge.not-live{border-color:#f1cdb6;background:#fff3e8;color:#b25a35}.badge.not-live i{background:#e08a5a}.preview-head{gap:12px}.preview-head .badge{white-space:nowrap;flex:none}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside>
+    <a class="brand" href="/create"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 36 36" fill="none" stroke="#20241f" stroke-linecap="round" stroke-linejoin="round"><path d="M28 13C24 7 14 6 9 12c-5 6-1 15 6 17 9 2 17-7 12-15-4-6-13-7-17-1-3 5 0 11 6 12 6 1 11-5 8-10-2-4-8-4-10-1-2 3 0 7 4 7" stroke-width="2.7"/><path d="m6 5 2 3M29 28l3 3M30 7l-2 2" stroke-width="2"/></svg></span> Draw Me a Story</a>
+    <div class="side-label">Workspace</div>
+    <nav class="nav">
+      <button class="nav-item active" id="createNav"><span class="icon">✦</span> Create a comic</button>
+      <button class="nav-item" id="libraryNav"><span class="icon">▤</span> My stories</button>
+      <button class="nav-item" id="inspireNav"><span class="icon">◉</span> Inspiration</button>
+    </nav>
+    <div class="side-bottom">
+      <div class="pro-card"><strong>Your imagination, illustrated.</strong><p>Turn a few lines into a whole new world.</p><button id="learnMore">How it works ↗</button></div>
+      <div class="profile"><div class="avatar">PG</div><div><b>Story maker</b><small>Free workspace</small></div></div>
+    </div>
+  </aside>
+  <main>
+    <header class="topbar"><div class="crumb">Workspace&nbsp; / &nbsp;<b>Create a comic</b></div><div class="top-actions"><span class="save-status"><i class="save-dot"></i>ALL CHANGES SAVED</span><button class="help" type="button" aria-label="Help">?</button></div></header>
+    <div class="content">
+      <section class="hero"><div><div class="eyebrow">Your story studio</div><h1>Make a comic<br>out of anything.</h1><p>Start with a story. Leave with a little bit of magic.</p></div><div class="steps"><span class="step active">01 &nbsp;Story</span><span class="step">02 &nbsp;Panels</span><span class="step">03 &nbsp;Your comic</span></div></section>
+      <section class="workspace">
+        <div class="card input-card">
+          <div class="card-heading"><h2>Tell us what happens</h2><span class="mini-tag">YOUR STORY</span></div>
+          <div class="label"><span>Story prompt</span><small>Keep it short & sweet</small></div>
+          <textarea id="story" class="story-input" maxlength="1000" placeholder="A curious little fox found a tiny door hidden beneath the roots of an old apple tree…">Milo the fox found a tiny door beneath the old apple tree. He knocked three times, and a warm golden light spilled out. Inside, a shy moon rabbit was looking for a friend to share the night sky with.</textarea>
+          <div class="under-input"><span>✧ &nbsp;A beginning, a middle, a little surprise</span><span id="counter">0 / 1,000</span></div>
+          <div class="control-row">
+            <div class="control"><label for="panels">Number of panels</label><select class="select" id="panels"><option>4 panels</option><option>3 panels</option><option>5 panels</option><option>6 panels</option></select></div>
+            <div class="control"><label for="style">Illustration style</label><select class="select" id="style"><option>Storybook color</option><option>Bold & graphic</option><option>Soft watercolor</option><option>Playful doodles</option></select></div>
+          </div>
+          <div class="control-row planner-row">
+            <div class="control"><label for="planner">Story planner</label><select class="select" id="planner"><option value="gemini">Gemini (cloud AI)</option><option value="qwen">Local Qwen 2.5 7B (Ollama, on this computer)</option><option value="rule-based">Rule-based preview (no AI)</option></select><p class="planner-status" id="plannerStatus" aria-live="polite">Checking which planners are available…</p></div>
+          </div>
+          <div class="control-row qwen-row" id="qwenSettings" hidden>
+            <div class="control"><label for="qwenTemperature">Temperature</label><input class="select" id="qwenTemperature" type="number" min="0" max="2" step="0.1" value="0.1"></div>
+            <div class="control"><label for="qwenTopP">Top-p</label><input class="select" id="qwenTopP" type="number" min="0.05" max="1" step="0.05" value="0.9"></div>
+            <div class="control"><label for="qwenSeed">Seed</label><input class="select" id="qwenSeed" type="number" min="0" step="1" value="42"></div>
+          </div>
+          <div class="control-row planner-row" id="imageSettings" hidden>
+            <div class="control"><label for="imageConditioning">Keeping characters consistent in images</label><select class="select" id="imageConditioning"><option value="text">Text description only (baseline)</option><option value="reference">Character reference sheet (1 extra image request)</option></select></div>
+          </div>
+          <div class="generate"><button class="primary" id="generate"><span>✦</span> Make my comic</button><div class="loading" id="loading" role="status" aria-live="polite"><span class="spinner" aria-hidden="true"></span>working on your imagination</div></div>
+        </div>
+        <div class="card preview-card">
+          <div class="preview-head"><div><h2>A little preview</h2><p>Your story is taking shape</p><p class="inference-note" id="inferenceNote" hidden></p></div><span class="badge"><i></i> READY TO CREATE</span></div>
+          <div class="canvas" id="canvas">
+            <div class="panel"><svg class="art" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid slice"><rect width="320" height="220" fill="#dce9c7"/><circle cx="256" cy="43" r="25" fill="#fff3c4"/><path d="M0 150 Q70 120 130 150 T320 139 V220 H0Z" fill="#a7c38c"/><path d="M80 0 Q72 54 81 100 Q92 141 73 193 M122 0 Q105 49 116 94" fill="none" stroke="#76573c" stroke-width="19"/><path d="M28 133 Q40 82 87 90 Q133 92 143 139Z" fill="#77965e"/><ellipse cx="198" cy="159" rx="34" ry="36" fill="#db8a4f"/><path d="M171 139 L171 113 L192 131 M205 131 L225 109 L222 144" fill="#db8a4f" stroke="#bd7042" stroke-width="4"/><ellipse cx="210" cy="155" rx="18" ry="14" fill="#f7d4b5"/><circle cx="213" cy="151" r="3"/><circle cx="200" cy="145" r="3"/><path d="M227 175 Q252 186 246 159" fill="none" stroke="#bd7042" stroke-width="7" stroke-linecap="round"/></svg><span class="panel-num">PANEL 01</span><span class="panel-caption">A secret beneath the tree…</span></div>
+            <div class="panel"><svg class="art" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid slice"><rect width="320" height="220" fill="#f6d69d"/><rect y="149" width="320" height="71" fill="#c99d68"/><path d="M0 125 Q63 96 121 126 T240 112 T320 120 V160 H0Z" fill="#91a878"/><rect x="131" y="80" width="88" height="82" rx="3" fill="#724f36"/><rect x="140" y="88" width="70" height="73" fill="#ffce70"/><path d="M126 83 L175 45 L224 83Z" fill="#80593c"/><path d="M150 160 V118 Q175 93 200 118 V160Z" fill="#f2a23f"/><circle cx="193" cy="133" r="3" fill="#473728"/><path d="M52 162 Q50 134 80 134 Q106 135 108 164Z" fill="#db8a4f"/><circle cx="97" cy="145" r="4" fill="#473728"/></svg><span class="panel-num">PANEL 02</span><span class="panel-caption">A golden glow inside</span></div>
+            <div class="panel"><svg class="art" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid slice"><rect width="320" height="220" fill="#b8c8e8"/><circle cx="266" cy="42" r="30" fill="#fff1bd"/><circle cx="56" cy="40" r="2" fill="white"/><circle cx="130" cy="35" r="3" fill="white"/><circle cx="207" cy="78" r="2" fill="white"/><path d="M0 165 Q72 131 140 160 T320 151 V220 H0Z" fill="#677e9f"/><ellipse cx="120" cy="165" rx="36" ry="31" fill="#db8a4f"/><path d="M91 146 L86 116 L112 137 M132 137 L153 113 L146 150" fill="#db8a4f"/><ellipse cx="228" cy="152" rx="28" ry="37" fill="#eee8df"/><ellipse cx="209" cy="126" rx="12" ry="34" transform="rotate(-14 209 126)" fill="#eee8df"/><ellipse cx="242" cy="122" rx="12" ry="34" transform="rotate(12 242 122)" fill="#eee8df"/><circle cx="224" cy="150" r="3"/><circle cx="236" cy="150" r="3"/></svg><span class="panel-num">PANEL 03</span><span class="panel-caption">A friend from the moon</span></div>
+            <div class="panel"><svg class="art" viewBox="0 0 320 220" preserveAspectRatio="xMidYMid slice"><rect width="320" height="220" fill="#34466e"/><circle cx="255" cy="46" r="27" fill="#ffe8a3"/><circle cx="49" cy="53" r="2" fill="white"/><circle cx="122" cy="38" r="3" fill="white"/><circle cx="205" cy="83" r="2" fill="white"/><path d="M0 168 Q90 139 160 166 T320 156 V220 H0Z" fill="#435d53"/><ellipse cx="111" cy="161" rx="30" ry="30" fill="#db8a4f"/><path d="M91 143 L90 117 L111 134 M122 133 L141 111 L136 148" fill="#db8a4f"/><ellipse cx="202" cy="157" rx="27" ry="33" fill="#eee8df"/><path d="M178 126 Q146 91 173 109" fill="none" stroke="#eee8df" stroke-width="14"/><path d="M226 125 Q258 91 232 109" fill="none" stroke="#eee8df" stroke-width="14"/><path d="M131 126 Q152 107 168 126" fill="#fff0c8"/><path d="M167 128 Q153 150 137 138" fill="none" stroke="#fff0c8" stroke-width="4"/></svg><span class="panel-num">PANEL 04</span><span class="panel-caption">Two friends, one big sky</span></div>
+          </div>
+          <div class="preview-foot"><div class="character-chip"><span class="fox">🦊</span><span>Meet your main character: <b>Milo</b></span></div><div class="preview-actions"><button class="ghost" id="refresh">↻ &nbsp;Try again</button><button class="ghost" id="download">↓ &nbsp;Download</button><button class="ghost" id="downloadJson">↓ &nbsp;Download storyboard (JSON)</button></div></div>
+        </div>
+      </section>
+      <section class="page-view" id="storiesPage" hidden><div class="page-head"><div><div class="eyebrow">Your library</div><h1>My stories.</h1><p class="lead">Your comics are saved in a private library for this browser.</p></div><button class="primary" id="newFromLibrary" style="width:auto">✦ New comic</button></div><div id="serverStories" class="story-list"></div></section>
+      <section class="page-view" id="inspirationPage" hidden><div class="eyebrow">A spark to begin</div><h1>Find a story idea.</h1><p class="lead">Choose a prompt, add your own twist, and turn it into a comic.</p><div class="page-grid" id="promptGrid"></div></section>
+      <section class="page-view" id="guidePage" hidden><div class="eyebrow">How it works</div><h1>From words to panels.</h1><p class="lead">Give your story a beginning, a turning point, and an ending. The studio plans the scenes and builds your comic.</p><div class="page-grid"><article class="card feature-card"><h2>01 · Write</h2><p>Enter a short story in your own words. A few sentences are enough to start.</p></article><article class="card feature-card"><h2>02 · Shape</h2><p>Choose three to six panels, a style and a story planner. Gemini or a local Qwen model identifies scenes, characters, and dialogue.</p></article><article class="card feature-card"><h2>03 · Create</h2><p>Review the panels, try again if needed, and download your comic or storyboard.</p></article><article class="card feature-card"><h2>Ready to begin?</h2><p>Your next story is one click away.</p><button class="ghost" id="guideStart">Open the studio →</button></article></div></section>
+      <section class="page-view" id="helpPage" hidden><div class="eyebrow">Help center</div><h1>Make your best comic.</h1><p class="lead">Quick answers for the story studio.</p><div class="page-grid"><article class="card feature-card"><h2>Where are my stories?</h2><p>Open My stories to see saved comics. This browser uses a private cookie to find your library.</p></article><article class="card feature-card"><h2>Why are images missing?</h2><p>Gemini may reach its image quota. You can still read and download the scene cards and storyboard.</p></article><article class="card feature-card"><h2>Can I edit a comic?</h2><p>Open a saved story, change its text or settings, and click Make my comic again to create a new version.</p></article><article class="card feature-card"><h2>Need a starting point?</h2><p>Try a prompt from Inspiration and make it your own.</p><button class="ghost" id="helpInspire">See inspiration →</button></article></div></section>
+    </div>
+  </main>
+</div>
+<dialog class="card library" id="library" aria-labelledby="libraryTitle"><div class="card-heading"><h2 id="libraryTitle">My stories</h2><button class="ghost" id="closeLibrary">Close</button></div><ol id="libraryList"></ol></dialog>
+<div class="toast" id="toast">Your local story studio is ready.</div>
+<script>
+  const story=document.querySelector('#story'), counter=document.querySelector('#counter'), toast=document.querySelector('#toast');
+  const update=()=>counter.textContent=`${story.value.length.toLocaleString()} / 1,000`;
+  story.addEventListener('input',update);update();
+  let timer, lastResult=null, lastEntry=null;function message(text){toast.textContent=text;toast.classList.add('show');clearTimeout(timer);timer=setTimeout(()=>toast.classList.remove('show'),2600)}
+  const canvas=document.querySelector('#canvas'), badge=document.querySelector('.badge');
+  // Model output is only ever inserted with textContent, never innerHTML.
+  function el(tag,cls,text){const node=document.createElement(tag);if(cls)node.className=cls;if(text!=null)node.textContent=text;return node}
+  const isImage=src=>typeof src==='string'&&/^data:image\/[a-z+.-]+;base64,/i.test(src);
+  function castNames(data){const names={};(data.characters||[]).forEach(c=>{names[c.id]=c.name||c.id});return names}
+  function dialogueBubbles(panel,names){const box=el('div','bubbles');(panel.dialogue||[]).forEach(line=>{const bubble=el('div','bubble');bubble.append(el('b','',names[line.speaker_id]||line.speaker_id||'Someone'),document.createTextNode(line.text||''));box.append(bubble)});return box}
+  function sceneCard(panel,names){
+    const card=el('div','scene-card');
+    if(panel.setting)card.append(el('div','scene-setting',panel.setting));
+    const meta=el('div','scene-meta');if(panel.mood)meta.append(el('span','scene-tag mood',panel.mood));
+    (panel.character_ids||[]).forEach(id=>meta.append(el('span','scene-tag',names[id]||id)));if(meta.children.length)card.append(meta);
+    if(panel.scene&&panel.scene!==panel.caption)card.append(el('div','scene-text',panel.scene));
+    if(panel.dialogue&&panel.dialogue.length)card.append(dialogueBubbles(panel,names));
+    return card}
+  // How a result was made: live AI, rule-based (not AI) or a pre-recorded replay. Older saved results only have `mode`.
+  function describeInference(data){
+    const mode=String(data.mode||'');
+    const inference=data.inference||(mode==='qwen-replay'?'replay':mode==='local-preview'?'rule-based':'live');
+    if(inference==='replay')return{live:false,badge:'PRE-RECORDED REPLAY · NOT LIVE',note:'Pre-recorded storyboard replay: no model was called for this result.'};
+    if(inference==='rule-based')return{live:false,badge:'RULE-BASED PREVIEW · NOT AI',note:'Rule-based sentence split: not AI-generated. No model was used.'};
+    const planner=data.planner||(mode.startsWith('qwen')?'qwen':'gemini');
+    const name=planner==='qwen'?`Local Qwen (${data.planner_model||'qwen2.5:7b-instruct'})`:`Gemini (${data.planner_model||'cloud'})`;
+    const q=data.qwen_options;const settings=q?` · temperature ${q.temperature} · top_p ${q.top_p} · seed ${q.seed_used??q.seed}`:'';
+    const timing=data.plan_seconds!=null?` · planned in ${data.plan_seconds} s`:'';
+    const total=(data.panels||[]).length,made=(data.panels||[]).filter(p=>isImage(p.image)).length;
+    const images=made===total&&total?'COMIC READY':made?'SOME IMAGES MISSING':'TEXT ONLY';
+    const cond=data.image_conditioning?` · image conditioning: ${data.image_conditioning==='reference'?'character reference sheet':data.image_conditioning==='text'?'text only':data.image_conditioning}`:'';
+    const imageTime=data.image_seconds!=null&&made?` · images in ${data.image_seconds} s (${data.image_calls} requests)`:'';
+    return{live:true,badge:`${planner==='qwen'?'LOCAL QWEN':'GEMINI'} · ${images}`,note:`Live AI · ${name}${settings}${timing} · images: ${made}/${total}${cond}${imageTime}`};
+  }
+  function renderComic(data){
+    const names=castNames(data);
+    canvas.replaceChildren(...data.panels.map((panel,i)=>{
+      const card=el('div','panel');
+      if(isImage(panel.image)){const img=el('img','art');img.alt=panel.scene||'Comic panel';img.src=panel.image;card.append(img);if(panel.dialogue&&panel.dialogue.length)card.append(dialogueBubbles(panel,names))}
+      else card.append(sceneCard(panel,names));
+      card.append(el('span','panel-num',`PANEL ${String(i+1).padStart(2,'0')}`),el('span','panel-caption',panel.caption||'A new story moment'));
+      return card}));
+    const info=describeInference(data);
+    badge.replaceChildren(el('i'),document.createTextNode(' '+info.badge));badge.classList.toggle('not-live',!info.live);
+    document.querySelector('.preview-head p').textContent=data.title||'Your story is arranged into panels';
+    const note=document.querySelector('#inferenceNote');note.textContent=info.note;note.hidden=false;note.classList.toggle('not-live',!info.live);
+    document.querySelector('.character-chip').innerHTML='<span class="fox">✦</span><span>Main character: <b></b></span>';document.querySelector('.character-chip b').textContent=data.main_character||'Your character';
+  }
+  
+  let isGenerating = false; // Generation lock
+
+  async function makeComic(){
+
+    if(isGenerating) return; 
+    isGenerating = true;     
+
+    const button=document.querySelector('#generate'),
+          loading=document.querySelector('#loading'),
+          refresh=document.querySelector('#refresh'); 
+
+    button.disabled=true;
+    refresh.disabled=true; 
+
+    button.innerHTML='<span>✦</span> Making your comic…';
+    loading.classList.add('show');
+
+    try{
+      const planner=plannerSelect.value,
+            request={
+              story:story.value,
+              count:parseInt(document.querySelector('#panels').value,10),
+              style:document.querySelector('#style').value,
+              planner
+            };
+
+      if(planner!=='rule-based')
+        request.image_conditioning=document.querySelector('#imageConditioning').value;
+
+      if(planner==='qwen')
+        request.qwen={
+          temperature:Number(document.querySelector('#qwenTemperature').value),
+          top_p:Number(document.querySelector('#qwenTopP').value),
+          seed:Number(document.querySelector('#qwenSeed').value)
+        };
+
+      const response=await fetch('/api/comic',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(request)
+      });
+
+      const data=await response.json();
+
+      if(!response.ok)
+        throw new Error(data.error||'Could not make this comic.');
+
+      lastResult=data;
+      renderComic(data);
+
+      // Save the original submitted values
+      lastEntry={
+        story:request.story,
+        count:`${request.count} panels`,
+        style:request.style,
+        savedAt:Date.now(),
+        result:data
+      };
+
+      const saved=await fetch('/api/stories',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(lastEntry)
+      });
+
+      if(!saved.ok)
+        throw new Error('Comic created, but saving failed. Please download it now.');
+
+      saveToLibrary(lastEntry);
+
+      document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>STORY SAVED';
+
+      message(data.warning?`Story panels are ready. ${data.warning}`:'Your story is now laid out in panels.');
+
+    }catch(error){
+      message(error.message);
+
+    }finally{
+      isGenerating=false;
+      refresh.disabled=false; 
+
+      button.disabled=false;
+      button.innerHTML='<span>✦</span> Make my comic';
+      loading.classList.remove('show');
+    }
+  }
+
+  // Story planner choice. /api/config says which planners this server can use right now.
+  const plannerSelect=document.querySelector('#planner'),plannerStatus=document.querySelector('#plannerStatus');let plannerConfig=null;
+  function showPlannerStatus(){
+    document.querySelector('#qwenSettings').hidden=plannerSelect.value!=='qwen';
+    document.querySelector('#imageSettings').hidden=!(plannerConfig&&plannerConfig.images&&plannerConfig.images.enabled)||plannerSelect.value==='rule-based';
+    const p=plannerConfig&&plannerConfig.planners[plannerSelect.value];
+    if(!p){plannerStatus.textContent='Could not check this planner. The server will report any problem.';plannerStatus.classList.add('warn');return}
+    plannerStatus.textContent=plannerSelect.value==='rule-based'?'No AI: splits your story by sentences. Use only as an offline preview.':p.available?`Ready: ${p.model}`:`Unavailable: ${p.reason}`;
+    plannerStatus.classList.toggle('warn',!p.available||plannerSelect.value==='rule-based')}
+  async function loadPlannerConfig(chooseDefault){
+    try{const r=await fetch('/api/config');if(!r.ok)throw Error();plannerConfig=await r.json();
+      if(chooseDefault)plannerSelect.value=plannerConfig.default_planner;
+      const d=plannerConfig.planners.qwen.defaults;if(chooseDefault&&d){document.querySelector('#qwenTemperature').value=d.temperature;document.querySelector('#qwenTopP').value=d.top_p;document.querySelector('#qwenSeed').value=d.seed}
+      if(chooseDefault&&plannerConfig.images&&plannerConfig.images.conditioning)document.querySelector('#imageConditioning').value=plannerConfig.images.conditioning;
+    }catch{plannerConfig=null}
+    showPlannerStatus()}
+  plannerSelect.addEventListener('change',()=>loadPlannerConfig(false));
+  loadPlannerConfig(true);
+  document.querySelector('#generate').addEventListener('click',makeComic);
+  document.querySelector('#refresh').addEventListener('click',makeComic);
+  document.querySelector('#download').addEventListener('click',()=>{if(!lastResult){message('Make your comic first, then download it.');return}const escape=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));const names=castNames(lastResult),info=describeInference(lastResult);
+    // Scene text is skipped when it only repeats the caption (always true for the rule-based preview).
+    const sceneBlock=p=>{const extra=[p.mood?`<i>${escape(p.mood)}</i>`:'',p.scene&&p.scene!==p.caption?escape(p.scene):''].filter(Boolean).join(' · ');const inner=(p.setting?`<b>${escape(p.setting)}</b>`:'')+extra;return inner?`<div class="scene">${inner}</div>`:''};
+    const html=`<!doctype html><meta charset="utf-8"><title>${escape(lastResult.title||'My comic')}</title><style>body{font:16px sans-serif;background:#f7f5ef;padding:24px}.mode{font:13px monospace;color:#3f5a2c;margin:-8px 0 14px}.mode.not-live{color:#b25a35;font-weight:bold}.panel{display:inline-flex;flex-direction:column;vertical-align:top;position:relative;width:42vw;height:280px;margin:8px;border:2px solid #20241f;background:#fbfaf5;overflow:hidden}.panel img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}.scene{padding:14px 14px 0;font-size:14px;color:#55584f}.scene b{display:block;color:#20241f}.says{position:relative;padding:8px 14px;display:flex;flex-direction:column;gap:6px;align-items:flex-start}.say{background:#fffefa;border:1.5px solid #20241f;border-radius:12px;padding:5px 10px;font-size:14px}.cap{position:absolute;bottom:10px;left:10px;right:10px;text-align:center;background:#fffefa;padding:8px 14px;border-radius:20px}</style><h1>${escape(lastResult.title||'My story comic')}</h1><p class="mode${info.live?'':' not-live'}">${escape(info.note)}</p>${lastResult.panels.map(p=>`<div class="panel">${isImage(p.image)?`<img src="${escape(p.image)}" alt="${escape(p.scene)}">`:sceneBlock(p)}<div class="says">${(p.dialogue||[]).map(d=>`<div class="say"><b>${escape(names[d.speaker_id]||d.speaker_id)}:</b> ${escape(d.text)}</div>`).join('')}</div><span class="cap">${escape(p.caption)}</span></div>`).join('')}`;const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([html],{type:'text/html'}));a.download='my-story-comic.html';a.click();URL.revokeObjectURL(a.href)});
+  document.querySelector('#learnMore').addEventListener('click',()=>navigate('/guide'));
+  document.querySelector('#downloadJson').addEventListener('click',()=>{if(!lastEntry){message('Make your comic first, then download the storyboard.');return}const slug=(lastResult.title||'my-story').toLowerCase().replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'')||'my-story';const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify({exported_at:new Date().toISOString(),inference:describeInference(lastResult).note,story:lastEntry.story,panels:lastEntry.count,style:lastEntry.style,storyboard:lastResult},null,2)],{type:'application/json'}));a.download=`${slug}-storyboard.json`;a.click();URL.revokeObjectURL(a.href)});
+  // "My stories": the last 5 stories (with their results) in localStorage. Storage can be unavailable or full, so every access is guarded.
+  const LIBRARY_KEY='draw-me-story-library',LIBRARY_SIZE=5,library=document.querySelector('#library');
+  function readLibrary(){
+    try{const list=JSON.parse(localStorage.getItem(LIBRARY_KEY)||'[]');if(Array.isArray(list)&&list.length)return list.filter(e=>e&&typeof e.story==='string')}catch{}
+    try{const old=JSON.parse(localStorage.getItem('draw-me-story-current')||'null');if(old&&typeof old.story==='string')return[{...old,savedAt:null,result:null}]}catch{}
+    return[]}
+  const withoutImages=e=>{if(!e.result||!Array.isArray(e.result.panels))return e;const{reference_image,...rest}=e.result;return{...e,result:{...rest,panels:rest.panels.map(({image,...p})=>p)}}};
+  function saveToLibrary(entry){
+    const list=[entry,...readLibrary().filter(e=>!(e.story===entry.story&&e.count===entry.count&&e.style===entry.style))].slice(0,LIBRARY_SIZE);
+    for(const attempt of[list,list.map(withoutImages)]){try{localStorage.setItem(LIBRARY_KEY,JSON.stringify(attempt));return true}catch{}}
+    return false}
+  function loadEntry(entry){
+    story.value=entry.story;update();document.querySelector('#panels').value=entry.count;document.querySelector('#style').value=entry.style;
+    if(entry.result&&Array.isArray(entry.result.panels)){lastEntry=entry;lastResult=entry.result;renderComic(entry.result);message('Your saved story and panels are loaded.')}
+    else message('Your saved story is loaded. Make the comic to see its panels.');
+    library.close()}
+  function openLibrary(){
+    const list=document.querySelector('#libraryList'),entries=readLibrary();list.replaceChildren();
+    if(!entries.length)list.append(el('li','empty','Your story library is empty. Make a comic to save your first story.'));
+    entries.forEach(entry=>{const item=el('button','story-item');item.append(el('b','',(entry.result&&entry.result.title)||(entry.story.slice(0,48)+(entry.story.length>48?'…':''))),el('small','',[entry.savedAt?new Date(entry.savedAt).toLocaleString():'Saved earlier',entry.count,entry.style].filter(Boolean).join(' · ')));item.addEventListener('click',()=>loadEntry(entry));const li=el('li');li.append(item);list.append(li)});
+    library.showModal()}
+  document.querySelector('#libraryNav').addEventListener('click',()=>navigate('/stories'));
+  document.querySelector('#closeLibrary').addEventListener('click',()=>library.close());
+  document.querySelector('#inspireNav').addEventListener('click',()=>navigate('/inspiration'));
+  document.querySelector('.help').addEventListener('click',()=>navigate('/help'));
+  story.addEventListener('input',()=>document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>UNSAVED CHANGES');
+  const views={'/create':document.querySelector('.hero'),'/stories':document.querySelector('#storiesPage'),'/inspiration':document.querySelector('#inspirationPage'),'/guide':document.querySelector('#guidePage'),'/help':document.querySelector('#helpPage')};
+  function navigate(path,push=true){
+    if(!views[path])path='/create';if(push)history.pushState({},'',path);
+    const create=path==='/create';document.querySelector('.hero').hidden=!create;document.querySelector('.workspace').hidden=!create;
+    for(const [url,view] of Object.entries(views))if(url!=='/create')view.hidden=url!==path;
+    document.querySelector('.crumb b').textContent=({'/create':'Create a comic','/stories':'My stories','/inspiration':'Inspiration','/guide':'How it works','/help':'Help'})[path];
+    document.querySelectorAll('.nav-item').forEach(n=>n.classList.remove('current'));
+    const active={'/create':'#createNav','/stories':'#libraryNav','/inspiration':'#inspireNav'}[path];if(active)document.querySelector(active).classList.add('current');
+    if(path==='/stories')loadServerStories();window.scrollTo(0,0);
+  }
+  document.querySelector('#createNav').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#newFromLibrary').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#guideStart').addEventListener('click',()=>navigate('/create'));
+  document.querySelector('#helpInspire').addEventListener('click',()=>navigate('/inspiration'));
+  document.querySelector('.brand').addEventListener('click',e=>{e.preventDefault();navigate('/create')});
+  window.addEventListener('popstate',()=>navigate(location.pathname,false));
+  const prompts=[['The midnight library','At midnight, a forgotten library opened its doors to a child who could hear the books whisper. One book held a map to a lost star.'],['A tiny inventor','A small inventor built a clockwork bird to deliver a message across a sleeping city. The bird discovered someone was waiting for it.'],['The garden below','A paper boat floated into a secret garden beneath the city. There, flowers glowed whenever someone told the truth.'],['The last lighthouse','On a stormy island, a young keeper found a glowing shell that could guide lost ships home. The shell had one final wish.']];
+  const promptGrid=document.querySelector('#promptGrid');prompts.forEach(([title,prompt])=>{const card=el('article','card feature-card');card.append(el('h2','',title),el('p','',prompt));const button=el('button','ghost','Use this idea →');button.addEventListener('click',()=>{story.value=prompt;update();navigate('/create');story.focus()});card.append(button);promptGrid.append(card)});
+  async function loadServerStories(){
+    const list=document.querySelector('#serverStories');list.replaceChildren(el('div','card empty-state','Loading your stories…'));
+    try{const response=await fetch('/api/stories');if(!response.ok)throw Error('Could not load your stories.');const data=await response.json();list.replaceChildren();
+      if(!data.stories.length){const empty=el('div','card empty-state');empty.append(el('h2','','No stories yet'),el('p','','Create your first comic to see it here.'));const start=el('button','ghost','Create a comic →');start.addEventListener('click',()=>navigate('/create'));empty.append(start);list.append(empty);return}
+      data.stories.forEach(item=>{const card=el('article','card saved-card');const info=el('div');info.append(el('h2','',item.title),el('p','',`${new Date(item.created_at).toLocaleDateString()} · ${item.panel_count} panels · ${item.style}`));const actions=el('div','saved-actions');const open=el('button','ghost','Open comic');open.addEventListener('click',async()=>{const r=await fetch(`/api/stories/${item.id}`);if(!r.ok){message('Could not open this story.');return}const saved=(await r.json()).story;story.value=saved.story;update();document.querySelector('#panels').value=`${saved.panel_count} panels`;document.querySelector('#style').value=saved.style;lastResult=saved.result;lastEntry={story:saved.story,count:`${saved.panel_count} panels`,style:saved.style,result:saved.result};renderComic(saved.result);navigate('/create')});const remove=el('button','ghost','Delete');remove.addEventListener('click',async()=>{if(!confirm(`Delete "${item.title}" from your library?`))return;const r=await fetch(`/api/stories/${item.id}`,{method:'DELETE'});if(r.ok)loadServerStories();else message('Could not delete this story.')});actions.append(open,remove);card.append(info,actions);list.append(card)})
+    }catch(error){list.replaceChildren(el('div','card empty-state',error.message))}}
+  navigate(location.pathname,false);
+</script>
+</body>
+</html>
