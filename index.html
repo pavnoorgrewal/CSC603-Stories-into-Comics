@@ -169,23 +169,94 @@
     const note=document.querySelector('#inferenceNote');note.textContent=info.note;note.hidden=false;note.classList.toggle('not-live',!info.live);
     document.querySelector('.character-chip').innerHTML='<span class="fox">✦</span><span>Main character: <b></b></span>';document.querySelector('.character-chip b').textContent=data.main_character||'Your character';
   }
+  
+  let isGenerating = false; // Generation lock
+
   async function makeComic(){
-    const button=document.querySelector('#generate'),loading=document.querySelector('#loading');
-    button.disabled=true;button.innerHTML='<span>✦</span> Making your comic…';loading.classList.add('show');
+
+    if(isGenerating) return; 
+    isGenerating = true;     
+
+    const button=document.querySelector('#generate'),
+          loading=document.querySelector('#loading'),
+          refresh=document.querySelector('#refresh'); 
+
+    button.disabled=true;
+    refresh.disabled=true; 
+
+    button.innerHTML='<span>✦</span> Making your comic…';
+    loading.classList.add('show');
+
     try{
-      const planner=plannerSelect.value,request={story:story.value,count:parseInt(document.querySelector('#panels').value,10),style:document.querySelector('#style').value,planner};
-      if(planner!=='rule-based')request.image_conditioning=document.querySelector('#imageConditioning').value;
-      if(planner==='qwen')request.qwen={temperature:Number(document.querySelector('#qwenTemperature').value),top_p:Number(document.querySelector('#qwenTopP').value),seed:Number(document.querySelector('#qwenSeed').value)};
-      const response=await fetch('/api/comic',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
-      const data=await response.json();if(!response.ok)throw new Error(data.error||'Could not make this comic.');
-      lastResult=data;renderComic(data);
-      lastEntry={story:story.value,count:document.querySelector('#panels').value,style:document.querySelector('#style').value,savedAt:Date.now(),result:data};
-      const saved=await fetch('/api/stories',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(lastEntry)});
-      if(!saved.ok)throw new Error('Comic created, but saving failed. Please download it now.');
+      const planner=plannerSelect.value,
+            request={
+              story:story.value,
+              count:parseInt(document.querySelector('#panels').value,10),
+              style:document.querySelector('#style').value,
+              planner
+            };
+
+      if(planner!=='rule-based')
+        request.image_conditioning=document.querySelector('#imageConditioning').value;
+
+      if(planner==='qwen')
+        request.qwen={
+          temperature:Number(document.querySelector('#qwenTemperature').value),
+          top_p:Number(document.querySelector('#qwenTopP').value),
+          seed:Number(document.querySelector('#qwenSeed').value)
+        };
+
+      const response=await fetch('/api/comic',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(request)
+      });
+
+      const data=await response.json();
+
+      if(!response.ok)
+        throw new Error(data.error||'Could not make this comic.');
+
+      lastResult=data;
+      renderComic(data);
+
+      // Save the original submitted values
+      lastEntry={
+        story:request.story,
+        count:`${request.count} panels`,
+        style:request.style,
+        savedAt:Date.now(),
+        result:data
+      };
+
+      const saved=await fetch('/api/stories',{
+        method:'POST',
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify(lastEntry)
+      });
+
+      if(!saved.ok)
+        throw new Error('Comic created, but saving failed. Please download it now.');
+
       saveToLibrary(lastEntry);
-      document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>STORY SAVED';message(data.warning?`Story panels are ready. ${data.warning}`:'Your story is now laid out in panels.');
-    }catch(error){message(error.message)}finally{button.disabled=false;button.innerHTML='<span>✦</span> Make my comic';loading.classList.remove('show')}
+
+      document.querySelector('.save-status').innerHTML='<i class="save-dot"></i>STORY SAVED';
+
+      message(data.warning?`Story panels are ready. ${data.warning}`:'Your story is now laid out in panels.');
+
+    }catch(error){
+      message(error.message);
+
+    }finally{
+      isGenerating=false;
+      refresh.disabled=false; 
+
+      button.disabled=false;
+      button.innerHTML='<span>✦</span> Make my comic';
+      loading.classList.remove('show');
+    }
   }
+
   // Story planner choice. /api/config says which planners this server can use right now.
   const plannerSelect=document.querySelector('#planner'),plannerStatus=document.querySelector('#plannerStatus');let plannerConfig=null;
   function showPlannerStatus(){
