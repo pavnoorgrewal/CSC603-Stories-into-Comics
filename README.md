@@ -51,7 +51,7 @@ GEMINI_IMAGES=off
 
 | Setting | Default | What it does |
 | --- | --- | --- |
-| `GEMINI_API_KEY` | none | Gemini API key. Without it, Gemini is unavailable; requests that do not name a planner get the clearly labelled rule-based preview. |
+| `GEMINI_API_KEY` | secret | Paid Gemini API key hidden as this is a public repo.  |
 | `GEMINI_IMAGES` | `on` | Set to `off` (or `false`, `0`, `no`) to skip all image requests. Panels are then shown as scene cards. |
 | `GEMINI_TEXT_MODEL` | `gemini-3.5-flash` | Model used for the story plan. |
 | `GEMINI_IMAGE_MODEL` | `gemini-3.1-flash-image` | Model used for panel images (for either planner). |
